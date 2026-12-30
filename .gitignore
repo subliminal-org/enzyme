@@ -41,9 +41,6 @@ coverage.xml
 .pytest_cache/
 cover/
 
-# Sphinx documentation
-docs/_build/
-
 # pdm
 .pdm.toml
 .pdm-python

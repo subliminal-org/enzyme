@@ -1,6 +1,7 @@
 import io
 import logging
 from datetime import timedelta
+from typing import BinaryIO
 
 from .exceptions import MalformedMKVError, ParserError, ReadError
 from .parsers import ebml
@@ -22,7 +23,6 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-# Track types
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
 
 
@@ -60,14 +60,9 @@ def _load_element(stream, specs, name, position):
 
 
 class MKV:
-    """Matroska Video file
+    """`recurse_seek_head` also reads the SeekHead elements that the first one points to."""
 
-    :param stream: seekable file-like object
-
-    """
-
-    def __init__(self, stream, recurse_seek_head=False):
-        # default attributes
+    def __init__(self, stream: BinaryIO, recurse_seek_head: bool = False):
         self.info = None
         self.video_tracks = []
         self.audio_tracks = []
@@ -75,17 +70,14 @@ class MKV:
         self.chapters = []
         self.tags = []
 
-        # keep track of the elements parsed
         self.recurse_seek_head = recurse_seek_head
         self._parsed_positions = set()
 
         try:
-            # get the Segment element
             logger.info("Reading Segment element")
             specs = ebml.get_matroska_specs()
             segment = _find_segment(stream, specs)
 
-            # get and recursively parse the SeekHead element
             logger.info("Reading SeekHead element")
             seek_head = _load_element(stream, specs, "SeekHead", segment.position)
             self._parse_seekhead(seek_head, segment, stream, specs)
@@ -161,8 +153,6 @@ class MKV:
 
 
 class Info:
-    """Object for the Info EBML element"""
-
     def __init__(
         self, title=None, duration=None, date_utc=None, timestamp_scale=None, muxing_app=None, writing_app=None
     ):
@@ -178,13 +168,7 @@ class Info:
         self.writing_app = writing_app
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`Info` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the Info element
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         title = element.get("Title")
         duration = element.get("Duration")
         date_utc = element.get("DateUTC")
@@ -201,8 +185,6 @@ class Info:
 
 
 class Track:
-    """Base object for the Tracks EBML element"""
-
     def __init__(
         self,
         type=None,
@@ -212,7 +194,7 @@ class Track:
         enabled=None,
         default=None,
         forced=None,
-        lacing=None,  # @ReservedAssignment
+        lacing=None,
         codec_id=None,
         codec_name=None,
         language_ietf=None,
@@ -230,14 +212,8 @@ class Track:
         self.codec_name = codec_name
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`Track` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the Track element
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
-        type = element.get("TrackType")  # @ReservedAssignment
+    def fromelement(cls, element: ebml.MasterElement):
+        type = element.get("TrackType")
         number = element.get("TrackNumber", 0)
         name = element.get("Name")
         language, language_ietf = _get_languages(element, "Language")
@@ -269,8 +245,6 @@ class Track:
 
 
 class VideoTrack(Track):
-    """Object for the Tracks EBML element with :data:`VIDEO_TRACK` TrackType"""
-
     def __init__(
         self,
         width=0,
@@ -296,13 +270,7 @@ class VideoTrack(Track):
         self.aspect_ratio_type = aspect_ratio_type
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`VideoTrack` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the Track element with :data:`VIDEO_TRACK` TrackType
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         videotrack = super().fromelement(element)
         videotrack.width = element["Video"].get("PixelWidth", 0)
         videotrack.height = element["Video"].get("PixelHeight", 0)
@@ -328,8 +296,6 @@ class VideoTrack(Track):
 
 
 class AudioTrack(Track):
-    """Object for the Tracks EBML element with :data:`AUDIO_TRACK` TrackType"""
-
     def __init__(
         self, sampling_frequency=None, channels=None, output_sampling_frequency=None, bit_depth=None, **kwargs
     ):
@@ -340,13 +306,7 @@ class AudioTrack(Track):
         self.bit_depth = bit_depth
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`AudioTrack` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the Track element with :data:`AUDIO_TRACK` TrackType
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         audiotrack = super().fromelement(element)
         audiotrack.sampling_frequency = element["Audio"].get("SamplingFrequency")
         audiotrack.channels = element["Audio"].get("Channels")
@@ -362,26 +322,16 @@ class AudioTrack(Track):
 
 
 class SubtitleTrack(Track):
-    """Object for the Tracks EBML element with :data:`SUBTITLE_TRACK` TrackType"""
-
     pass
 
 
 class Tag:
-    """Object for the Tag EBML element"""
-
     def __init__(self, targets=None, simpletags=None):
         self.targets = targets if targets is not None else []
         self.simpletags = simpletags if simpletags is not None else []
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`Tag` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the Tag element
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         # get() raises on master elements
         targets = element["Targets"] if "Targets" in element else []  # noqa: SIM401
         simpletags = [SimpleTag.fromelement(s) for s in element if s.name == "SimpleTag"]
@@ -392,8 +342,6 @@ class Tag:
 
 
 class SimpleTag:
-    """Object for the SimpleTag EBML element"""
-
     def __init__(self, name, language="und", default=True, string=None, binary=None, language_ietf=None):
         self.name = name
         self.language = language
@@ -403,13 +351,7 @@ class SimpleTag:
         self.binary = binary
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`SimpleTag` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the SimpleTag element
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         name = element.get("TagName")
         language = element.get("TagLanguage")
         language_ietf = element.get("TagLanguageBCP47")
@@ -426,14 +368,7 @@ class SimpleTag:
 
 
 class Chapter:
-    """Object for the ChapterAtom and ChapterDisplay EBML element
-
-    .. note::
-        For the sake of simplicity, it is assumed that the ChapterAtom element
-        has no more than 1 ChapterDisplay child element and informations it contains
-        are merged into the :class:`Chapter`
-
-    """
+    """Only has the first ChapterDisplay of the ChapterAtom."""
 
     def __init__(self, start, hidden=False, enabled=False, end=None, string=None, language=None, language_ietf=None):
         self.start = start
@@ -445,13 +380,7 @@ class Chapter:
         self.language_ietf = language_ietf
 
     @classmethod
-    def fromelement(cls, element):
-        """Load the :class:`Chapter` from an :class:`~enzyme.parsers.ebml.Element`
-
-        :param element: the ChapterAtom element
-        :type element: :class:`~enzyme.parsers.ebml.Element`
-
-        """
+    def fromelement(cls, element: ebml.MasterElement):
         start = timedelta(microseconds=element["ChapterTimeStart"].data // 1000)
         hidden = bool(element.get("ChapterFlagHidden"))
         enabled = bool(element.get("ChapterFlagEnabled"))
