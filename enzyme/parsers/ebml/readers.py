@@ -1,3 +1,4 @@
+import errno
 from datetime import datetime, timedelta
 from io import BytesIO
 from struct import unpack
@@ -17,6 +18,15 @@ __all__ = [
 ]
 
 
+def _read_available(stream, size):
+    try:
+        return stream.read(size)
+    except (MemoryError, OverflowError, OSError) as e:
+        if isinstance(e, OSError) and e.errno != errno.EINVAL:
+            raise
+        raise ReadError(f"Cannot read {size} bytes") from e
+
+
 def _read(stream, size):
     """Read the `stream` for *exactly* `size` bytes and raise an exception if
     less than `size` bytes are actually read
@@ -28,7 +38,7 @@ def _read(stream, size):
     :rtype: bytes
 
     """
-    data = stream.read(size)
+    data = _read_available(stream, size)
     if len(data) < size:
         raise ReadError(f"Less than {size} bytes read ({len(data)})")
     return data
@@ -190,11 +200,11 @@ def read_element_string(stream, size):
     :param int size: size of element's data
     :raise ReadError: when not all the required bytes could be read
     :raise SizeError: if size is incorrect
-    :return: the read ascii-decoded string
+    :return: the read ascii-decoded string, with U+FFFD in place of invalid bytes
     :rtype: unicode
 
     """
-    return _read(stream, size).decode("ascii")
+    return _read(stream, size).decode("ascii", "replace")
 
 
 def read_element_unicode(stream, size):
@@ -204,11 +214,11 @@ def read_element_unicode(stream, size):
     :param int size: size of element's data
     :raise ReadError: when not all the required bytes could be read
     :raise SizeError: if size is incorrect
-    :return: the read utf-8-decoded string
+    :return: the read utf-8-decoded string, with U+FFFD in place of invalid bytes
     :rtype: unicode
 
     """
-    return _read(stream, size).decode("utf-8")
+    return _read(stream, size).decode("utf-8", "replace")
 
 
 def read_element_date(stream, size):
@@ -239,4 +249,4 @@ def read_element_binary(stream, size):
     :rtype: bytes
 
     """
-    return BytesIO(stream.read(size))
+    return BytesIO(_read_available(stream, size))

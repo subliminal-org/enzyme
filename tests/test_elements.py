@@ -12,7 +12,7 @@ IDS = {spec.name: element_id for element_id, spec in SPECS.items()}
 def encode(name, *children):
     data = b"".join(children)
     element_id = IDS[name]
-    return element_id.to_bytes((element_id.bit_length() + 7) // 8) + bytes([0x80 | len(data)]) + data
+    return element_id.to_bytes((element_id.bit_length() + 7) // 8) + (1 << 56 | len(data)).to_bytes(8) + data
 
 
 def parse(*args):
