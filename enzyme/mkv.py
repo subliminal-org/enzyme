@@ -1,7 +1,8 @@
+import io
 import logging
 from datetime import timedelta
 
-from .exceptions import MalformedMKVError, ParserError
+from .exceptions import MalformedMKVError, ParserError, ReadError
 from .parsers import ebml
 
 __all__ = [
@@ -34,11 +35,26 @@ def _get_languages(element, name):
     return first.get(name, default), language_ietf
 
 
+def _find_segment(stream, specs):
+    # Stop at the Segment: going past it fails when its size is unknown, as in a live recording
+    while True:
+        try:
+            element = ebml.parse_element(stream, specs)
+            if element is None:
+                continue
+            if element.name == "Segment":
+                return element
+            if element.type == ebml.MASTER:
+                ebml.seek(stream, element.size, io.SEEK_CUR)
+        except ReadError as e:
+            raise MalformedMKVError("No Segment found") from e
+
+
 def _load_element(stream, specs, name, position):
     ebml.seek(stream, position)
     element = ebml.parse_element(stream, specs)
     if element is None or element.name != name:
-        return None
+        raise MalformedMKVError(f"No {name} found")
     element.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
     return element
 
@@ -67,20 +83,11 @@ class MKV:
             # get the Segment element
             logger.info("Reading Segment element")
             specs = ebml.get_matroska_specs()
-            segments = [
-                e for e in ebml.parse(stream, specs, ignore_element_names=["EBML"], max_level=0) if e.name == "Segment"
-            ]
-            if not segments:
-                raise MalformedMKVError("No Segment found")
-            if len(segments) > 1:
-                logger.warning("%d segments found, using the first one", len(segments))
-            segment = segments[0]
+            segment = _find_segment(stream, specs)
 
             # get and recursively parse the SeekHead element
             logger.info("Reading SeekHead element")
             seek_head = _load_element(stream, specs, "SeekHead", segment.position)
-            if seek_head is None:
-                raise MalformedMKVError("No SeekHead found")
             self._parse_seekhead(seek_head, segment, stream, specs)
         except (ParserError, RecursionError) as e:
             raise MalformedMKVError(f"Parsing error: {e}") from e
@@ -97,43 +104,44 @@ class MKV:
                 continue
             element_name = specs[element_id].name
             element_position = seek["SeekPosition"].data + segment.position
-            if element_position in self._parsed_positions:
+            if (element_name, element_position) in self._parsed_positions:
                 logger.warning("Skipping already parsed %s element at position %d", element_name, element_position)
                 continue
+            self._parsed_positions.add((element_name, element_position))
             if element_name not in ("Info", "Tracks", "Chapters", "Tags") and not (
                 element_name == "SeekHead" and self.recurse_seek_head
             ):
                 logger.debug("Element %s ignored", element_name)
                 continue
             logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-            element = _load_element(stream, specs, element_name, element_position)
-            if element is None:
+            try:
+                element = _load_element(stream, specs, element_name, element_position)
+                self._read_element(element)
+            except (MalformedMKVError, ParserError, KeyError, RecursionError) as e:
                 if element_name == "Tracks":
-                    raise MalformedMKVError("No Tracks found")
-                logger.warning("No %s found at position %d", element_name, element_position)
+                    raise
+                logger.warning("Skipping damaged %s element at position %d: %r", element_name, element_position, e)
                 continue
-            self._parsed_positions.add(element_position)
-            if element_name == "Info":
-                self.info = Info.fromelement(element)
-            elif element_name == "Tracks":
-                tracks = [t for t in element if t.name == "TrackEntry"]
-                self.video_tracks.extend(
-                    [VideoTrack.fromelement(t) for t in tracks if t["TrackType"].data == VIDEO_TRACK]
-                )
-                self.audio_tracks.extend(
-                    [AudioTrack.fromelement(t) for t in tracks if t["TrackType"].data == AUDIO_TRACK]
-                )
-                self.subtitle_tracks.extend(
-                    [SubtitleTrack.fromelement(t) for t in tracks if t["TrackType"].data == SUBTITLE_TRACK]
-                )
-            elif element_name == "Chapters":
-                editions = [e for e in element if e.name == "EditionEntry"]
-                if editions:
-                    self.chapters.extend([Chapter.fromelement(c) for c in editions[0] if c.name == "ChapterAtom"])
-            elif element_name == "Tags":
-                self.tags.extend([Tag.fromelement(t) for t in element if t.name == "Tag"])
-            else:
+            # Not in the try block: damaged tracks in this SeekHead are an error
+            if element_name == "SeekHead":
                 self._parse_seekhead(element, segment, stream, specs)
+
+    def _read_element(self, element):
+        if element.name == "Info":
+            self.info = Info.fromelement(element)
+        elif element.name == "Tracks":
+            tracks = [t for t in element if t.name == "TrackEntry"]
+            self.video_tracks.extend([VideoTrack.fromelement(t) for t in tracks if t["TrackType"].data == VIDEO_TRACK])
+            self.audio_tracks.extend([AudioTrack.fromelement(t) for t in tracks if t["TrackType"].data == AUDIO_TRACK])
+            self.subtitle_tracks.extend(
+                [SubtitleTrack.fromelement(t) for t in tracks if t["TrackType"].data == SUBTITLE_TRACK]
+            )
+        elif element.name == "Chapters":
+            editions = [e for e in element if e.name == "EditionEntry"]
+            if editions:
+                self.chapters.extend([Chapter.fromelement(c) for c in editions[0] if c.name == "ChapterAtom"])
+        elif element.name == "Tags":
+            self.tags.extend([Tag.fromelement(t) for t in element if t.name == "Tag"])
 
     def to_dict(self):
         return {

@@ -208,7 +208,7 @@ def seek(stream, offset, whence=io.SEEK_SET):
     """
     try:
         stream.seek(offset, whence)
-    except (OverflowError, OSError) as e:
+    except (OverflowError, ValueError, OSError) as e:
         if isinstance(e, OSError) and e.errno != errno.EINVAL:
             raise
         raise ReadError(f"Cannot seek to {offset}") from e

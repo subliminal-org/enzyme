@@ -84,7 +84,8 @@ Traceback (most recent call last):
 enzyme.exceptions.MalformedMKVError: No Segment found
 ```
 
-It is the only exception to expect from a damaged file. Invalid characters in a text don't raise it: `�` replaces them.
+It is the only exception to expect from a damaged file, when its tracks can't be read. Other damaged parts are left out with
+a warning in the logs, and `�` replaces the invalid characters of a text.
 
 ## 🤝 Contributing
 

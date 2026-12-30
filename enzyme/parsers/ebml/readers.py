@@ -1,3 +1,4 @@
+import errno
 from datetime import datetime, timedelta
 from io import BytesIO
 from struct import unpack
@@ -20,7 +21,9 @@ __all__ = [
 def _read_available(stream, size):
     try:
         return stream.read(size)
-    except (MemoryError, OverflowError) as e:
+    except (MemoryError, OverflowError, OSError) as e:
+        if isinstance(e, OSError) and e.errno != errno.EINVAL:
+            raise
         raise ReadError(f"Cannot read {size} bytes") from e
 
 
