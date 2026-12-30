@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "enzyme"
 dynamic = ["version"]
-description = "Video metadata parser"
+description = "Read the metadata of Matroska (MKV) video files"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

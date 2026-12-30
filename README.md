@@ -1,35 +1,101 @@
-# Enzyme
+# 🎬 Enzyme
 
-Enzyme is a Python module to parse video metadata.
+[![CI](https://github.com/subliminal-org/enzyme/actions/workflows/ci.yaml/badge.svg)](https://github.com/subliminal-org/enzyme/actions/workflows/ci.yaml)
+[![PyPI](https://img.shields.io/pypi/v/enzyme)](https://pypi.org/project/enzyme/)
+[![Python](https://img.shields.io/pypi/pyversions/enzyme)](https://pypi.org/project/enzyme/)
+[![License](https://img.shields.io/pypi/l/enzyme)](https://github.com/subliminal-org/enzyme/blob/main/LICENSE)
 
-## Usage
+Enzyme is a Python library that reads the metadata of Matroska (`.mkv`) files: duration, video, audio and subtitle
+tracks, chapters and tags. It is written in Python, has no dependencies and needs no external program.
 
-Parse a MKV file metadata:
+It reads no other video format, and it doesn't write files.
+
+## 📦 Installation
+
+```sh
+uv add enzyme
+# or
+pip install enzyme
+```
+
+## 🚀 Usage
+
+`MKV` takes a file opened in binary mode:
 
 ```python
 >>> import enzyme
->>> with open('example.mkv', 'rb') as f:
+>>> with open('test5.mkv', 'rb') as f:
 ...     mkv = enzyme.MKV(f)
-...
 >>> mkv.info
-<Info [title=None, duration=0:00:01.440000, date=2015-03-14 08:40:16]>
+<Info [title=None, duration=0:00:46.665000, date=2010-08-21 18:06:43]>
+```
+
+### 🎞️ Tracks
+
+```python
 >>> mkv.video_tracks
-[<VideoTrack [2, 720x576, V_DIRAC, name=u'Video\x00', language=None]>]
->>> mkv.audio_tracks
-[<AudioTrack [1, 2 channel(s), 44100Hz, A_MS/ACM, name=u'Audio\x00', language=None]>]
+[<VideoTrack [1, 1024x576, V_MPEG4/ISO/AVC, name=None, language=und]>]
+>>> video = mkv.video_tracks[0]
+>>> video.width, video.height, video.codec_id
+(1024, 576, 'V_MPEG4/ISO/AVC')
+>>> [track.channels for track in mkv.audio_tracks]
+[2, 1]
+>>> [track.language for track in mkv.subtitle_tracks]
+[None, 'hun', 'ger', 'fre', 'spa', 'ita', 'jpn', 'und']
 ```
 
-## Development
+The language is the one written in the file, or `None` when the file has none.
 
-Install [uv](https://docs.astral.sh/uv/), then:
+### 🏷️ Tags and chapters
 
-```shell
-uv run pytest --cov
-uv run ruff format
-uv run ruff check --fix
-uv run ty check
+```python
+>>> {tag.name: tag.string for tag in mkv.tags[0].simpletags}['TITLE']
+'Big Buck Bunny - test 8'
+>>> mkv.chapters
+[]
 ```
 
-## License
+### 🧬 EBML
 
-Enzyme is licensed under the MIT license.
+Matroska files are made of EBML elements. The parser behind `MKV` can read them directly:
+
+```python
+>>> from enzyme.parsers import ebml
+>>> with open('test5.mkv', 'rb') as f:
+...     header, segment = ebml.parse(f, ebml.get_matroska_specs(), max_level=1)
+>>> header['DocType'].data
+'matroska'
+>>> segment[0].name
+'SeekHead'
+```
+
+### ⚠️ Errors
+
+`MKV` raises `enzyme.MalformedMKVError` when it finds no Matroska content:
+
+```python
+>>> import io
+>>> enzyme.MKV(io.BytesIO(b'not a video'))
+Traceback (most recent call last):
+    ...
+enzyme.exceptions.MalformedMKVError: No Segment found
+```
+
+Some damaged files, and a few files of other formats, still raise other exceptions such as `KeyError`, `TypeError`,
+`AttributeError` or `UnicodeDecodeError`.
+
+## 🤝 Contributing
+
+Read the [contributing guidelines](https://github.com/subliminal-org/.github/blob/main/CONTRIBUTING.md) first. With
+[uv](https://docs.astral.sh/uv/) installed:
+
+```sh
+uv run pytest --cov      # run the tests; the first run downloads 185 MB of sample files
+uv run ruff format       # format the code
+uv run ruff check --fix  # lint, and fix what can be fixed
+uv run ty check          # check types
+```
+
+## 📄 License
+
+[MIT](https://github.com/subliminal-org/enzyme/blob/main/LICENSE) © Antoine Bertin
