@@ -82,8 +82,18 @@ def test_chapter():
     ],
 )
 def test_language(languages, expected):
-    track = parse("TrackEntry", *(encode(name, value) for name, value in languages.items()))
-    assert SubtitleTrack.fromelement(track).language == expected
-    display = encode("ChapterDisplay", *(encode(f"Chap{name}", value) for name, value in languages.items()))
-    chapter = parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display)
-    assert Chapter.fromelement(chapter).language == expected
+    language_ietf = "pt-BR" if "LanguageBCP47" in languages else None
+    track = SubtitleTrack.fromelement(parse("TrackEntry", *(encode(n, value) for n, value in languages.items())))
+    assert (track.language, track.language_ietf) == (expected, language_ietf)
+    display = encode("ChapterDisplay", *(encode(f"Chap{n}", value) for n, value in languages.items()))
+    chapter = Chapter.fromelement(parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display))
+    assert (chapter.language, chapter.language_ietf) == (expected, language_ietf)
+    tag = SimpleTag.fromelement(parse("SimpleTag", *(encode(f"Tag{n}", value) for n, value in languages.items())))
+    assert (tag.language, tag.language_ietf) == (languages.get("Language", b"und").decode(), language_ietf)
+
+
+def test_chapter_with_several_languages():
+    names = {"ChapLanguage": (b"por", b"fre"), "ChapLanguageBCP47": (b"pt-BR", b"fr")}
+    display = encode("ChapterDisplay", *(encode(name, value) for name, values in names.items() for value in values))
+    chapter = Chapter.fromelement(parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display))
+    assert (chapter.language, chapter.language_ietf) == ("por", "pt-BR")

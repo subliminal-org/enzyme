@@ -46,6 +46,9 @@ pip install enzyme
 
 A track without a language is in English: values missing from the file are the defaults of the Matroska specification.
 
+Newer files also have an IETF language tag, such as `pt-BR`, in `track.language_ietf`. It is `None` when the file has
+none, and more precise than `language` otherwise. Chapters and tags have one too.
+
 ### 🏷️ Tags and chapters
 
 ```python

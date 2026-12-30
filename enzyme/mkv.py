@@ -25,11 +25,13 @@ logger = logging.getLogger(__name__)
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
 
 
-def _get_language(element, name):
-    # The specification ignores this element, and so its default, next to its BCP 47 version
-    if name not in element and f"{name}BCP47" in element:
-        return None
-    return element.get(name)
+def _get_languages(element, name):
+    # A chapter can have several of each: use the first one
+    first = {e.name: e.data for e in reversed(element.data)}
+    language_ietf = first.get(f"{name}BCP47")
+    # The specification ignores `name`, and so its default, next to its BCP 47 version
+    default = element.defaults.get(name) if language_ietf is None else None
+    return first.get(name, default), language_ietf
 
 
 class MKV:
@@ -200,11 +202,13 @@ class Track:
         lacing=None,  # @ReservedAssignment
         codec_id=None,
         codec_name=None,
+        language_ietf=None,
     ):
         self.type = type
         self.number = number
         self.name = name
         self.language = language
+        self.language_ietf = language_ietf
         self.enabled = enabled
         self.default = default
         self.forced = forced
@@ -223,7 +227,7 @@ class Track:
         type = element.get("TrackType")  # @ReservedAssignment
         number = element.get("TrackNumber", 0)
         name = element.get("Name")
-        language = _get_language(element, "Language")
+        language, language_ietf = _get_languages(element, "Language")
         enabled = bool(element.get("FlagEnabled"))
         default = bool(element.get("FlagDefault"))
         forced = bool(element.get("FlagForced"))
@@ -235,6 +239,7 @@ class Track:
             number=number,
             name=name,
             language=language,
+            language_ietf=language_ietf,
             enabled=enabled,
             default=default,
             forced=forced,
@@ -376,9 +381,10 @@ class Tag:
 class SimpleTag:
     """Object for the SimpleTag EBML element"""
 
-    def __init__(self, name, language="und", default=True, string=None, binary=None):
+    def __init__(self, name, language="und", default=True, string=None, binary=None, language_ietf=None):
         self.name = name
         self.language = language
+        self.language_ietf = language_ietf
         self.default = default
         self.string = string
         self.binary = binary
@@ -393,10 +399,11 @@ class SimpleTag:
         """
         name = element.get("TagName")
         language = element.get("TagLanguage")
+        language_ietf = element.get("TagLanguageBCP47")
         default = bool(element.get("TagDefault"))
         string = element.get("TagString")
         binary = element.get("TagBinary")
-        return cls(name, language, default, string, binary)
+        return cls(name, language, default, string, binary, language_ietf)
 
     def __repr__(self):
         return (
@@ -415,13 +422,14 @@ class Chapter:
 
     """
 
-    def __init__(self, start, hidden=False, enabled=False, end=None, string=None, language=None):
+    def __init__(self, start, hidden=False, enabled=False, end=None, string=None, language=None, language_ietf=None):
         self.start = start
         self.hidden = hidden
         self.enabled = enabled
         self.end = end
         self.string = string
         self.language = language
+        self.language_ietf = language_ietf
 
     @classmethod
     def fromelement(cls, element):
@@ -442,8 +450,8 @@ class Chapter:
             )
         if chapterdisplays:
             string = chapterdisplays[0].get("ChapString")
-            language = _get_language(chapterdisplays[0], "ChapLanguage")
-            return cls(start, hidden, enabled, end, string, language)
+            language, language_ietf = _get_languages(chapterdisplays[0], "ChapLanguage")
+            return cls(start, hidden, enabled, end, string, language, language_ietf)
         return cls(start, hidden, enabled, end)
 
     def __repr__(self):
