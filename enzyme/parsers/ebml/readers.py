@@ -1,19 +1,19 @@
-from ...exceptions import ReadError, SizeError
 from datetime import datetime, timedelta
 from io import BytesIO
 from struct import unpack
 
+from ...exceptions import ReadError, SizeError
 
 __all__ = [
-    "read_element_id",
-    "read_element_size",
-    "read_element_integer",
-    "read_element_uinteger",
-    "read_element_float",
-    "read_element_string",
-    "read_element_unicode",
-    "read_element_date",
     "read_element_binary",
+    "read_element_date",
+    "read_element_float",
+    "read_element_id",
+    "read_element_integer",
+    "read_element_size",
+    "read_element_string",
+    "read_element_uinteger",
+    "read_element_unicode",
 ]
 
 
@@ -30,7 +30,7 @@ def _read(stream, size):
     """
     data = stream.read(size)
     if len(data) < size:
-        raise ReadError("Less than %d bytes read (%d)" % (size, len(data)))
+        raise ReadError(f"Less than {size} bytes read ({len(data)})")
     return data
 
 
@@ -47,15 +47,14 @@ def read_element_id(stream):
     byte = ord(char)
     if byte & 0x80:
         return byte
-    elif byte & 0x40:
+    if byte & 0x40:
         return unpack(">H", char + _read(stream, 1))[0]
-    elif byte & 0x20:
+    if byte & 0x20:
         b, h = unpack(">BH", char + _read(stream, 2))
         return b * 2**16 + h
-    elif byte & 0x10:
+    if byte & 0x10:
         return unpack(">L", char + _read(stream, 3))[0]
-    else:
-        ValueError("Not an Element ID")
+    return None
 
 
 def read_element_size(stream):
@@ -71,26 +70,25 @@ def read_element_size(stream):
     byte = ord(char)
     if byte & 0x80:
         return unpack(">B", bytes((byte ^ 0x80,)))[0]
-    elif byte & 0x40:
+    if byte & 0x40:
         return unpack(">H", bytes((byte ^ 0x40,)) + _read(stream, 1))[0]
-    elif byte & 0x20:
+    if byte & 0x20:
         b, h = unpack(">BH", bytes((byte ^ 0x20,)) + _read(stream, 2))
         return b * 2**16 + h
-    elif byte & 0x10:
+    if byte & 0x10:
         return unpack(">L", bytes((byte ^ 0x10,)) + _read(stream, 3))[0]
-    elif byte & 0x08:
-        b, l = unpack(">BL", bytes((byte ^ 0x08,)) + _read(stream, 4))
-        return b * 2**32 + l
-    elif byte & 0x04:
-        h, l = unpack(">HL", bytes((byte ^ 0x04,)) + _read(stream, 5))
-        return h * 2**32 + l
-    elif byte & 0x02:
-        b, h, l = unpack(">BHL", bytes((byte ^ 0x02,)) + _read(stream, 6))
-        return b * 2**48 + h * 2**32 + l
-    elif byte & 0x01:
+    if byte & 0x08:
+        b, low = unpack(">BL", bytes((byte ^ 0x08,)) + _read(stream, 4))
+        return b * 2**32 + low
+    if byte & 0x04:
+        h, low = unpack(">HL", bytes((byte ^ 0x04,)) + _read(stream, 5))
+        return h * 2**32 + low
+    if byte & 0x02:
+        b, h, low = unpack(">BHL", bytes((byte ^ 0x02,)) + _read(stream, 6))
+        return b * 2**48 + h * 2**32 + low
+    if byte & 0x01:
         return unpack(">Q", bytes((byte ^ 0x01,)) + _read(stream, 7))[0]
-    else:
-        ValueError("Not an Element Size")
+    return None
 
 
 def read_element_integer(stream, size):
@@ -106,26 +104,25 @@ def read_element_integer(stream, size):
     """
     if size == 1:
         return unpack(">b", _read(stream, 1))[0]
-    elif size == 2:
+    if size == 2:
         return unpack(">h", _read(stream, 2))[0]
-    elif size == 3:
+    if size == 3:
         b, h = unpack(">bH", _read(stream, 3))
         return b * 2**16 + h
-    elif size == 4:
+    if size == 4:
         return unpack(">l", _read(stream, 4))[0]
-    elif size == 5:
-        b, l = unpack(">bL", _read(stream, 5))
-        return b * 2**32 + l
-    elif size == 6:
-        h, l = unpack(">hL", _read(stream, 6))
-        return h * 2**32 + l
-    elif size == 7:
-        b, h, l = unpack(">bHL", _read(stream, 7))
-        return b * 2**48 + h * 2**32 + l
-    elif size == 8:
+    if size == 5:
+        b, low = unpack(">bL", _read(stream, 5))
+        return b * 2**32 + low
+    if size == 6:
+        h, low = unpack(">hL", _read(stream, 6))
+        return h * 2**32 + low
+    if size == 7:
+        b, h, low = unpack(">bHL", _read(stream, 7))
+        return b * 2**48 + h * 2**32 + low
+    if size == 8:
         return unpack(">q", _read(stream, 8))[0]
-    else:
-        raise SizeError(size)
+    raise SizeError(size)
 
 
 def read_element_uinteger(stream, size):
@@ -141,26 +138,25 @@ def read_element_uinteger(stream, size):
     """
     if size == 1:
         return unpack(">B", _read(stream, 1))[0]
-    elif size == 2:
+    if size == 2:
         return unpack(">H", _read(stream, 2))[0]
-    elif size == 3:
+    if size == 3:
         b, h = unpack(">BH", _read(stream, 3))
         return b * 2**16 + h
-    elif size == 4:
+    if size == 4:
         return unpack(">L", _read(stream, 4))[0]
-    elif size == 5:
-        b, l = unpack(">BL", _read(stream, 5))
-        return b * 2**32 + l
-    elif size == 6:
-        h, l = unpack(">HL", _read(stream, 6))
-        return h * 2**32 + l
-    elif size == 7:
-        b, h, l = unpack(">BHL", _read(stream, 7))
-        return b * 2**48 + h * 2**32 + l
-    elif size == 8:
+    if size == 5:
+        b, low = unpack(">BL", _read(stream, 5))
+        return b * 2**32 + low
+    if size == 6:
+        h, low = unpack(">HL", _read(stream, 6))
+        return h * 2**32 + low
+    if size == 7:
+        b, h, low = unpack(">BHL", _read(stream, 7))
+        return b * 2**48 + h * 2**32 + low
+    if size == 8:
         return unpack(">Q", _read(stream, 8))[0]
-    else:
-        raise SizeError(size)
+    raise SizeError(size)
 
 
 def read_element_float(stream, size):
@@ -176,10 +172,9 @@ def read_element_float(stream, size):
     """
     if size == 4:
         return unpack(">f", _read(stream, 4))[0]
-    elif size == 8:
+    if size == 8:
         return unpack(">d", _read(stream, 8))[0]
-    else:
-        raise SizeError(size)
+    raise SizeError(size)
 
 
 def read_element_string(stream, size):
@@ -224,7 +219,7 @@ def read_element_date(stream, size):
     if size != 8:
         raise SizeError(size)
     nanoseconds = unpack(">q", _read(stream, 8))[0]
-    return datetime(2001, 1, 1, 0, 0, 0, 0, None) + timedelta(microseconds=nanoseconds // 1000)
+    return datetime(2001, 1, 1, 0, 0, 0, 0, None) + timedelta(microseconds=nanoseconds // 1000)  # noqa: DTZ001
 
 
 def read_element_binary(stream, size):

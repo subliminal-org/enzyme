@@ -1,11 +1,12 @@
-from enzyme.parsers import ebml
 import io
 import os.path
-import requests
 import unittest
-import yaml
 import zipfile
 
+import requests
+import yaml
+
+from enzyme.parsers import ebml
 
 # Test directory
 TEST_DIR = os.path.join(os.path.dirname(__file__), "data")
@@ -23,8 +24,8 @@ def setUpModule():
 
 class EBMLTestCase(unittest.TestCase):
     def setUp(self):
-        self.stream = io.open(os.path.join(TEST_DIR, "test1.mkv"), "rb")
-        with io.open(os.path.join(EBML_VALIDATION_DIR, "test1.mkv.yml"), "r") as yml:
+        self.stream = open(os.path.join(TEST_DIR, "test1.mkv"), "rb")
+        with open(os.path.join(EBML_VALIDATION_DIR, "test1.mkv.yml")) as yml:
             self.validation = yaml.safe_load(yml)
         self.specs = ebml.get_matroska_specs()
 
@@ -176,8 +177,8 @@ def generate_yml(filename, specs):
                 )
         return result
 
-    video = io.open(os.path.join(TEST_DIR, filename), "rb")
-    yml = io.open(os.path.join(EBML_VALIDATION_DIR, filename + ".yml"), "w")
+    video = open(os.path.join(TEST_DIR, filename), "rb")
+    yml = open(os.path.join(EBML_VALIDATION_DIR, filename + ".yml"), "w")
     yaml.safe_dump(_to_builtin(ebml.parse(video, specs)), yml)
 
 
