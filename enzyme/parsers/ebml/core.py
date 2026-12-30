@@ -1,3 +1,5 @@
+import errno
+import io
 import logging
 from collections import defaultdict
 from functools import cache
@@ -35,6 +37,7 @@ __all__ = [
     "get_matroska_specs",
     "parse",
     "parse_element",
+    "seek",
 ]
 logger = logging.getLogger(__name__)
 
@@ -194,6 +197,23 @@ class MasterElement(Element):
         return iter(self.data)
 
 
+def seek(stream, offset, whence=io.SEEK_SET):
+    """Change the position in the `stream`
+
+    :param stream: file-like object
+    :param int offset: offset from the position that `whence` gives
+    :param int whence: same as in :meth:`io.IOBase.seek`
+    :raise ReadError: when the position is too large for the `stream`
+
+    """
+    try:
+        stream.seek(offset, whence)
+    except (OverflowError, OSError) as e:
+        if isinstance(e, OSError) and e.errno != errno.EINVAL:
+            raise
+        raise ReadError(f"Cannot seek to {offset}") from e
+
+
 def parse(stream, specs, size=None, ignore_element_types=None, ignore_element_names=None, max_level=None):
     """Parse a stream for `size` bytes according to the `specs`
 
@@ -225,7 +245,7 @@ def parse(stream, specs, size=None, ignore_element_types=None, ignore_element_na
             if element.type in ignore_element_types or element.name in ignore_element_names:
                 logger.info("%s %s ignored", element.__class__.__name__, element.name)
                 if element.type == MASTER:
-                    stream.seek(element.size, 1)
+                    seek(stream, element.size, io.SEEK_CUR)
                 continue
             if element.type == MASTER:
                 if max_level is not None and element.level >= max_level:
@@ -235,7 +255,7 @@ def parse(stream, specs, size=None, ignore_element_types=None, ignore_element_na
                         element.__class__.__name__,
                         element.name,
                     )
-                    stream.seek(element.size, 1)
+                    seek(stream, element.size, io.SEEK_CUR)
                 else:
                     logger.debug(
                         "Loading child elements for %s %s with size %d",
@@ -279,7 +299,7 @@ def parse_element(
         raise ReadError("Cannot read element size")
     if element_id not in specs:
         logger.error("Element with id 0x%x is not in the specs", element_id)
-        stream.seek(element_size, 1)
+        seek(stream, element_size, io.SEEK_CUR)
         return None
     spec = specs[element_id]
     if spec.type == MASTER:

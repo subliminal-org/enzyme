@@ -84,8 +84,7 @@ Traceback (most recent call last):
 enzyme.exceptions.MalformedMKVError: No Segment found
 ```
 
-Some damaged files, and a few files of other formats, still raise other exceptions such as `KeyError`, `TypeError`,
-`AttributeError` or `UnicodeDecodeError`.
+It is the only exception to expect from a damaged file. Invalid characters in a text don't raise it: `�` replaces them.
 
 ## 🤝 Contributing
 

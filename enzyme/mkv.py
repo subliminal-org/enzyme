@@ -34,6 +34,15 @@ def _get_languages(element, name):
     return first.get(name, default), language_ietf
 
 
+def _load_element(stream, specs, name, position):
+    ebml.seek(stream, position)
+    element = ebml.parse_element(stream, specs)
+    if element is None or element.name != name:
+        return None
+    element.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
+    return element
+
+
 class MKV:
     """Matroska Video file
 
@@ -58,7 +67,9 @@ class MKV:
             # get the Segment element
             logger.info("Reading Segment element")
             specs = ebml.get_matroska_specs()
-            segments = ebml.parse(stream, specs, ignore_element_names=["EBML"], max_level=0)
+            segments = [
+                e for e in ebml.parse(stream, specs, ignore_element_names=["EBML"], max_level=0) if e.name == "Segment"
+            ]
             if not segments:
                 raise MalformedMKVError("No Segment found")
             if len(segments) > 1:
@@ -67,33 +78,45 @@ class MKV:
 
             # get and recursively parse the SeekHead element
             logger.info("Reading SeekHead element")
-            stream.seek(segment.position)
-            seek_head = ebml.parse_element(stream, specs)
-            if seek_head.name != "SeekHead":
+            seek_head = _load_element(stream, specs, "SeekHead", segment.position)
+            if seek_head is None:
                 raise MalformedMKVError("No SeekHead found")
-            seek_head.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
             self._parse_seekhead(seek_head, segment, stream, specs)
-        except ParserError as e:
+        except (ParserError, RecursionError) as e:
             raise MalformedMKVError(f"Parsing error: {e}") from e
+        except KeyError as e:
+            raise MalformedMKVError(f"Missing or repeated element: {e}") from e
 
     def _parse_seekhead(self, seek_head, segment, stream, specs):
         for seek in seek_head:
+            if seek.name != "Seek":
+                continue
             element_id = ebml.read_element_id(seek["SeekID"].data)
-            element_name = specs[element_id][1]
+            if element_id not in specs:
+                logger.warning("Skipping an element that is not in the specs")
+                continue
+            element_name = specs[element_id].name
             element_position = seek["SeekPosition"].data + segment.position
             if element_position in self._parsed_positions:
                 logger.warning("Skipping already parsed %s element at position %d", element_name, element_position)
                 continue
+            if element_name not in ("Info", "Tracks", "Chapters", "Tags") and not (
+                element_name == "SeekHead" and self.recurse_seek_head
+            ):
+                logger.debug("Element %s ignored", element_name)
+                continue
+            logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
+            element = _load_element(stream, specs, element_name, element_position)
+            if element is None:
+                if element_name == "Tracks":
+                    raise MalformedMKVError("No Tracks found")
+                logger.warning("No %s found at position %d", element_name, element_position)
+                continue
+            self._parsed_positions.add(element_position)
             if element_name == "Info":
-                logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-                stream.seek(element_position)
-                self.info = Info.fromelement(
-                    ebml.parse_element(stream, specs, True, ignore_element_names=["Void", "CRC-32"])
-                )
+                self.info = Info.fromelement(element)
             elif element_name == "Tracks":
-                logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-                stream.seek(element_position)
-                tracks = ebml.parse_element(stream, specs, True, ignore_element_names=["Void", "CRC-32"])
+                tracks = [t for t in element if t.name == "TrackEntry"]
                 self.video_tracks.extend(
                     [VideoTrack.fromelement(t) for t in tracks if t["TrackType"].data == VIDEO_TRACK]
                 )
@@ -104,40 +127,17 @@ class MKV:
                     [SubtitleTrack.fromelement(t) for t in tracks if t["TrackType"].data == SUBTITLE_TRACK]
                 )
             elif element_name == "Chapters":
-                logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-                stream.seek(element_position)
-                self.chapters.extend(
-                    [
-                        Chapter.fromelement(c)
-                        for c in ebml.parse_element(stream, specs, True, ignore_element_names=["Void", "CRC-32"])[0]
-                        if c.name == "ChapterAtom"
-                    ]
-                )
+                editions = [e for e in element if e.name == "EditionEntry"]
+                if editions:
+                    self.chapters.extend([Chapter.fromelement(c) for c in editions[0] if c.name == "ChapterAtom"])
             elif element_name == "Tags":
-                logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-                stream.seek(element_position)
-                self.tags.extend(
-                    [
-                        Tag.fromelement(t)
-                        for t in ebml.parse_element(stream, specs, True, ignore_element_names=["Void", "CRC-32"])
-                    ]
-                )
-            elif element_name == "SeekHead" and self.recurse_seek_head:
-                logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-                stream.seek(element_position)
-                self._parse_seekhead(
-                    ebml.parse_element(stream, specs, True, ignore_element_names=["Void", "CRC-32"]),
-                    segment,
-                    stream,
-                    specs,
-                )
+                self.tags.extend([Tag.fromelement(t) for t in element if t.name == "Tag"])
             else:
-                logger.debug("Element %s ignored", element_name)
-            self._parsed_positions.add(element_position)
+                self._parse_seekhead(element, segment, stream, specs)
 
     def to_dict(self):
         return {
-            "info": self.info.__dict__,
+            "info": self.info.__dict__ if self.info else None,
             "video_tracks": [t.__dict__ for t in self.video_tracks],
             "audio_tracks": [t.__dict__ for t in self.audio_tracks],
             "subtitle_tracks": [t.__dict__ for t in self.subtitle_tracks],
@@ -159,7 +159,12 @@ class Info:
         self, title=None, duration=None, date_utc=None, timestamp_scale=None, muxing_app=None, writing_app=None
     ):
         self.title = title
-        self.duration = timedelta(microseconds=duration * (timestamp_scale or 1000000) // 1000) if duration else None
+        try:
+            self.duration = (
+                timedelta(microseconds=duration * (timestamp_scale or 1000000) // 1000) if duration else None
+            )
+        except (OverflowError, ValueError) as e:
+            raise MalformedMKVError(f"Invalid duration: {duration}") from e
         self.date_utc = date_utc
         self.muxing_app = muxing_app
         self.writing_app = writing_app
@@ -439,7 +444,7 @@ class Chapter:
         :type element: :class:`~enzyme.parsers.ebml.Element`
 
         """
-        start = timedelta(microseconds=element.get("ChapterTimeStart") // 1000)
+        start = timedelta(microseconds=element["ChapterTimeStart"].data // 1000)
         hidden = bool(element.get("ChapterFlagHidden"))
         enabled = bool(element.get("ChapterFlagEnabled"))
         end = element.get("ChapterTimeEnd")
