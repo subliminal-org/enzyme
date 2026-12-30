@@ -71,7 +71,7 @@ Matroska files are made of EBML elements. The parser behind `MKV` can read them 
 
 ### ⚠️ Errors
 
-`MKV` raises `enzyme.MalformedMKVError` when the stream isn't a Matroska file:
+`MKV` raises `enzyme.MalformedMKVError` when it finds no Matroska content:
 
 ```python
 >>> import io
@@ -80,6 +80,9 @@ Traceback (most recent call last):
     ...
 enzyme.exceptions.MalformedMKVError: No Segment found
 ```
+
+Some damaged files, and a few files of other formats, still raise other exceptions such as `KeyError`, `TypeError`,
+`AttributeError` or `UnicodeDecodeError`.
 
 ## 🤝 Contributing
 
