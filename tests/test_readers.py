@@ -19,7 +19,7 @@ def test_read_element_id_invalid():
 
 @pytest.mark.parametrize("length", range(1, 9))
 def test_read_element_size(length):
-    size = int.from_bytes(range(1, length + 1), "big") & ~(0xFF << 8 * (length - 1))
+    size = int.from_bytes(range(1, length + 1), "big") % (1 << 7 * length)
     data = (size | 1 << 7 * length).to_bytes(length, "big")
     assert readers.read_element_size(BytesIO(data)) == size
 
