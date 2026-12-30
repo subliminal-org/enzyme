@@ -2,6 +2,7 @@ import errno
 from datetime import datetime, timedelta
 from io import BytesIO
 from struct import unpack
+from typing import BinaryIO
 
 from ...exceptions import ReadError, SizeError
 
@@ -18,7 +19,7 @@ __all__ = [
 ]
 
 
-def _read_available(stream, size):
+def _read_available(stream: BinaryIO, size: int) -> bytes:
     try:
         return stream.read(size)
     except (MemoryError, OverflowError, OSError) as e:
@@ -27,32 +28,14 @@ def _read_available(stream, size):
         raise ReadError(f"Cannot read {size} bytes") from e
 
 
-def _read(stream, size):
-    """Read the `stream` for *exactly* `size` bytes and raise an exception if
-    less than `size` bytes are actually read
-
-    :param stream: file-like object from which to read
-    :param int size: number of bytes to read
-    :raise ReadError: when less than `size` bytes are actually read
-    :return: read data from the `stream`
-    :rtype: bytes
-
-    """
+def _read(stream: BinaryIO, size: int) -> bytes:
     data = _read_available(stream, size)
     if len(data) < size:
         raise ReadError(f"Less than {size} bytes read ({len(data)})")
     return data
 
 
-def read_element_id(stream):
-    """Read the Element ID
-
-    :param stream: file-like object from which to read
-    :raise ReadError: when not all the required bytes could be read
-    :return: the id of the element
-    :rtype: int
-
-    """
+def read_element_id(stream: BinaryIO) -> int | None:
     char = _read(stream, 1)
     byte = ord(char)
     if byte & 0x80:
@@ -67,15 +50,7 @@ def read_element_id(stream):
     return None
 
 
-def read_element_size(stream):
-    """Read the Element Size
-
-    :param stream: file-like object from which to read
-    :raise ReadError: when not all the required bytes could be read
-    :return: the size of element's data
-    :rtype: int
-
-    """
+def read_element_size(stream: BinaryIO) -> int | None:
     char = _read(stream, 1)
     byte = ord(char)
     if byte & 0x80:
@@ -101,17 +76,7 @@ def read_element_size(stream):
     return None
 
 
-def read_element_integer(stream, size):
-    """Read the Element Data of type :data:`INTEGER`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read integer
-    :rtype: int
-
-    """
+def read_element_integer(stream: BinaryIO, size: int) -> int:
     if size == 0:
         return 0
     if size == 1:
@@ -137,17 +102,7 @@ def read_element_integer(stream, size):
     raise SizeError(size)
 
 
-def read_element_uinteger(stream, size):
-    """Read the Element Data of type :data:`UINTEGER`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read unsigned integer
-    :rtype: int
-
-    """
+def read_element_uinteger(stream: BinaryIO, size: int) -> int:
     if size == 0:
         return 0
     if size == 1:
@@ -173,17 +128,7 @@ def read_element_uinteger(stream, size):
     raise SizeError(size)
 
 
-def read_element_float(stream, size):
-    """Read the Element Data of type :data:`FLOAT`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read float
-    :rtype: float
-
-    """
+def read_element_float(stream: BinaryIO, size: int) -> float:
     if size == 0:
         return 0.0
     if size == 4:
@@ -193,60 +138,20 @@ def read_element_float(stream, size):
     raise SizeError(size)
 
 
-def read_element_string(stream, size):
-    """Read the Element Data of type :data:`STRING`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read ascii-decoded string, with U+FFFD in place of invalid bytes
-    :rtype: unicode
-
-    """
+def read_element_string(stream: BinaryIO, size: int) -> str:
     return _read(stream, size).decode("ascii", "replace")
 
 
-def read_element_unicode(stream, size):
-    """Read the Element Data of type :data:`UNICODE`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read utf-8-decoded string, with U+FFFD in place of invalid bytes
-    :rtype: unicode
-
-    """
+def read_element_unicode(stream: BinaryIO, size: int) -> str:
     return _read(stream, size).decode("utf-8", "replace")
 
 
-def read_element_date(stream, size):
-    """Read the Element Data of type :data:`DATE`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: the read date
-    :rtype: datetime
-
-    """
+def read_element_date(stream: BinaryIO, size: int) -> datetime:
     if size not in (0, 8):
         raise SizeError(size)
     nanoseconds = read_element_integer(stream, size)
     return datetime(2001, 1, 1, 0, 0, 0, 0, None) + timedelta(microseconds=nanoseconds // 1000)  # noqa: DTZ001
 
 
-def read_element_binary(stream, size):
-    """Read the Element Data of type :data:`BINARY`
-
-    :param stream: file-like object from which to read
-    :param int size: size of element's data
-    :raise ReadError: when not all the required bytes could be read
-    :raise SizeError: if size is incorrect
-    :return: raw binary data
-    :rtype: bytes
-
-    """
+def read_element_binary(stream: BinaryIO, size: int) -> BytesIO:
     return BytesIO(_read_available(stream, size))

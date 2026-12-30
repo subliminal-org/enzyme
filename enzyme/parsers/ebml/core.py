@@ -4,7 +4,7 @@ import logging
 from collections import defaultdict
 from functools import cache
 from importlib.resources import files
-from typing import Any, NamedTuple
+from typing import Any, BinaryIO, NamedTuple
 from xml.dom import minidom
 
 from ...exceptions import ReadError
@@ -42,10 +42,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-# EBML types
 INTEGER, UINTEGER, FLOAT, STRING, UNICODE, DATE, MASTER, BINARY = range(8)
 
-# Spec types to EBML types mapping
 SPEC_TYPES = {
     "integer": INTEGER,
     "uinteger": UINTEGER,
@@ -57,7 +55,6 @@ SPEC_TYPES = {
     "binary": BINARY,
 }
 
-# Readers to use per EBML type
 READERS = {
     INTEGER: read_element_integer,
     UINTEGER: read_element_uinteger,
@@ -68,7 +65,6 @@ READERS = {
     BINARY: read_element_binary,
 }
 
-# Readers of the default values in a schema
 DEFAULT_READERS = {
     INTEGER: int,
     UINTEGER: int,
@@ -79,34 +75,18 @@ DEFAULT_READERS = {
 
 
 class Spec(NamedTuple):
-    """What a schema declares for an element"""
-
     type: int
     name: str
     level: int
     default: Any
-    #: default values of the mandatory children, by name
+    # Of the mandatory children, by name
     child_defaults: dict[str, Any]
 
 
 class Element:
-    """Base object of EBML
+    """`position` and `size` are those of the data, and `data` is what the reader of the `type` returns."""
 
-    :param int id: id of the element, best represented as hexadecimal (0x18538067 for Matroska Segment element)
-    :param type: type of the element
-    :type type: :data:`INTEGER`, :data:`UINTEGER`, :data:`FLOAT`, :data:`STRING`, :data:`UNICODE`, :data:`DATE`,
-        :data:`MASTER` or :data:`BINARY`
-    :param string name: name of the element
-    :param int level: level of the element
-    :param int position: position of element's data
-    :param int size: size of element's data
-    :param data: data as read by the corresponding :data:`READERS`
-
-    """
-
-    def __init__(
-        self, id=None, type=None, name=None, level=None, position=None, size=None, data=None
-    ):  # @ReservedAssignment
+    def __init__(self, id=None, type=None, name=None, level=None, position=None, size=None, data=None):
         self.id = id
         self.type = type
         self.name = name
@@ -120,59 +100,21 @@ class Element:
 
 
 class MasterElement(Element):
-    """Element of type :data:`MASTER` that has a list of :class:`Element` as its data
-
-    :param int id: id of the element, best represented as hexadecimal (0x18538067 for Matroska Segment element)
-    :param string name: name of the element
-    :param int level: level of the element
-    :param int position: position of element's data
-    :param int size: size of element's data
-    :param data: child elements
-    :type data: list of :class:`Element`
-    :param dict defaults: values that :meth:`get` returns for missing children, by name
-
-    :class:`MasterElement` implements some magic methods to ease manipulation. Thus, a MasterElement supports
-    the `in` keyword to test for the presence of a child element by its name and gives access to it
-    with a container getter::
-
-        >>> ebml_element = parse(open('test1.mkv', 'rb'), get_matroska_specs())[0]
-        >>> 'EBMLVersion' in ebml_element
-        False
-        >>> 'DocType' in ebml_element
-        True
-        >>> ebml_element['DocType']
-        Element(DocType, u'matroska')
-
-    """
-
-    def __init__(
-        self, id=None, name=None, level=None, position=None, size=None, data=None, defaults=None
-    ):  # @ReservedAssignment
+    def __init__(self, id=None, name=None, level=None, position=None, size=None, data=None, defaults=None):
         super().__init__(id, MASTER, name, level, position, size, data)
         self.defaults = defaults if defaults is not None else {}
 
-    def load(self, stream, specs, ignore_element_types=None, ignore_element_names=None, max_level=None):
-        """Load children :class:`Elements <Element>` with level lower or equal to the `max_level`
-        from the `stream` according to the `specs`
-
-        :param stream: file-like object from which to read
-        :param dict specs: see :ref:`specs`
-        :param int max_level: maximum level for children elements
-        :param list ignore_element_types: list of element types to ignore
-        :param list ignore_element_names: list of element names to ignore
-        :param int max_level: maximum level of elements
-
-        """
+    def load(
+        self,
+        stream: BinaryIO,
+        specs: dict[int, Spec],
+        ignore_element_types: list[int] | None = None,
+        ignore_element_names: list[str] | None = None,
+        max_level: int | None = None,
+    ):
         self.data = parse(stream, specs, self.size, ignore_element_types, ignore_element_names, max_level)
 
-    def get(self, name, default=None):
-        """Get the data of a child element
-
-        :param string name: the name of the child to get
-        :param default: value for a missing child, the one of the specs if None
-        :return: the data of the child :class:`Element` or its default value
-
-        """
+    def get(self, name: str, default: Any = None) -> Any:
         if name not in self:
             return default if default is not None else self.defaults.get(name)
         element = self[name]
@@ -197,41 +139,25 @@ class MasterElement(Element):
         return iter(self.data)
 
 
-def seek(stream, offset, whence=io.SEEK_SET):
-    """Change the position in the `stream`
-
-    :param stream: file-like object
-    :param int offset: offset from the position that `whence` gives
-    :param int whence: same as in :meth:`io.IOBase.seek`
-    :raise ReadError: when the position is too large for the `stream`
-
-    """
+def seek(stream: BinaryIO, offset: int, whence: int = io.SEEK_SET) -> None:
     try:
         stream.seek(offset, whence)
+    # The error for a position that is too large depends on the kind of stream and on the file system
     except (OverflowError, ValueError, OSError) as e:
         if isinstance(e, OSError) and e.errno != errno.EINVAL:
             raise
         raise ReadError(f"Cannot seek to {offset}") from e
 
 
-def parse(stream, specs, size=None, ignore_element_types=None, ignore_element_names=None, max_level=None):
-    """Parse a stream for `size` bytes according to the `specs`
-
-    :param stream: file-like object from which to read
-    :param size: maximum number of bytes to read, None to read all the stream
-    :type size: int or None
-    :param dict specs: see :ref:`specs`
-    :param list ignore_element_types: list of element types to ignore
-    :param list ignore_element_names: list of element names to ignore
-    :param int max_level: maximum level of elements
-    :return: parsed data as a tree of :class:`~enzyme.parsers.ebml.core.Element`
-    :rtype: list
-
-    .. note::
-        If `size` is reached in a middle of an element, reading will continue
-        until the element is fully parsed.
-
-    """
+def parse(
+    stream: BinaryIO,
+    specs: dict[int, Spec],
+    size: int | None = None,
+    ignore_element_types: list[int] | None = None,
+    ignore_element_names: list[str] | None = None,
+    max_level: int | None = None,
+) -> list:
+    """Read the elements in `size` bytes, or a bit more: the last one is always complete."""
     ignore_element_types = ignore_element_types if ignore_element_types is not None else []
     ignore_element_names = ignore_element_names if ignore_element_names is not None else []
     start = stream.tell()
@@ -275,20 +201,13 @@ def parse(stream, specs, size=None, ignore_element_types=None, ignore_element_na
 
 
 def parse_element(
-    stream, specs, load_children=False, ignore_element_types=None, ignore_element_names=None, max_level=None
+    stream: BinaryIO,
+    specs: dict[int, Spec],
+    load_children: bool = False,
+    ignore_element_types: list[int] | None = None,
+    ignore_element_names: list[str] | None = None,
+    max_level: int | None = None,
 ):
-    """Extract a single :class:`Element` from the `stream` according to the `specs`
-
-    :param stream: file-like object from which to read
-    :param dict specs: see :ref:`specs`
-    :param bool load_children: load children elements if the parsed element is a :class:`MasterElement`
-    :param list ignore_element_types: list of element types to ignore
-    :param list ignore_element_names: list of element names to ignore
-    :param int max_level: maximum level for children elements
-    :return: the parsed element
-    :rtype: :class:`Element`
-
-    """
     ignore_element_types = ignore_element_types if ignore_element_types is not None else []
     ignore_element_names = ignore_element_names if ignore_element_names is not None else []
     element_id = read_element_id(stream)
@@ -317,15 +236,7 @@ def parse_element(
     return element
 
 
-def read_schema(schema, webm_only=False):
-    """Read the elements that an EBML schema declares
-
-    :param bytes schema: the XML document
-    :param bool webm_only: read *only* the elements that WebM supports
-    :return: :class:`Spec` of the elements, by id
-    :rtype: dict
-
-    """
+def read_schema(schema: bytes, webm_only: bool = False) -> dict[int, Spec]:
     specs = {}
     child_defaults = defaultdict(dict)
     for element in minidom.parseString(schema).getElementsByTagName("element"):  # noqa: S318
@@ -355,12 +266,5 @@ def _load_matroska_specs(webm_only):
     )
 
 
-def get_matroska_specs(webm_only=False):
-    """Get the Matroska specs
-
-    :param bool webm_only: load *only* WebM specs
-    :return: :class:`Spec` of the elements, by id
-    :rtype: dict
-
-    """
+def get_matroska_specs(webm_only: bool = False) -> dict[int, Spec]:
     return _load_matroska_specs(webm_only).copy()
