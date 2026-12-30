@@ -102,6 +102,8 @@ def read_element_integer(stream, size):
     :rtype: int
 
     """
+    if size == 0:
+        return 0
     if size == 1:
         return unpack(">b", _read(stream, 1))[0]
     if size == 2:
@@ -136,6 +138,8 @@ def read_element_uinteger(stream, size):
     :rtype: int
 
     """
+    if size == 0:
+        return 0
     if size == 1:
         return unpack(">B", _read(stream, 1))[0]
     if size == 2:
@@ -170,6 +174,8 @@ def read_element_float(stream, size):
     :rtype: float
 
     """
+    if size == 0:
+        return 0.0
     if size == 4:
         return unpack(">f", _read(stream, 4))[0]
     if size == 8:
@@ -216,9 +222,9 @@ def read_element_date(stream, size):
     :rtype: datetime
 
     """
-    if size != 8:
+    if size not in (0, 8):
         raise SizeError(size)
-    nanoseconds = unpack(">q", _read(stream, 8))[0]
+    nanoseconds = read_element_integer(stream, size)
     return datetime(2001, 1, 1, 0, 0, 0, 0, None) + timedelta(microseconds=nanoseconds // 1000)  # noqa: DTZ001
 
 

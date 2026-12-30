@@ -28,13 +28,13 @@ def test_read_element_size_invalid():
     assert readers.read_element_size(BytesIO(b"\x00")) is None
 
 
-@pytest.mark.parametrize("size", range(1, 9))
+@pytest.mark.parametrize("size", range(9))
 def test_read_element_integer(size):
     for data in (bytes(range(1, size + 1)), bytes(range(0xF0, 0xF0 + size))):
         assert readers.read_element_integer(BytesIO(data), size) == int.from_bytes(data, "big", signed=True)
 
 
-@pytest.mark.parametrize("size", range(1, 9))
+@pytest.mark.parametrize("size", range(9))
 def test_read_element_uinteger(size):
     data = bytes(range(0xF0, 0xF0 + size))
     assert readers.read_element_uinteger(BytesIO(data), size) == int.from_bytes(data, "big")
@@ -43,6 +43,11 @@ def test_read_element_uinteger(size):
 @pytest.mark.parametrize(("size", "code"), [(4, ">f"), (8, ">d")])
 def test_read_element_float(size, code):
     assert readers.read_element_float(BytesIO(pack(code, -1.5)), size) == -1.5
+
+
+def test_read_empty_element():
+    assert readers.read_element_float(BytesIO(), 0) == 0
+    assert readers.read_element_date(BytesIO(), 0) == datetime(2001, 1, 1)
 
 
 def test_read_element_date():
