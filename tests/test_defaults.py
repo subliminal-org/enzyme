@@ -53,6 +53,12 @@ def test_interlaced(value, expected):
     assert VideoTrack.fromelement(parse("TrackEntry", video)).interlaced is expected
 
 
+def test_crop():
+    video = encode("Video", encode("PixelCropTop", b"\x08"), encode("PixelCropRight", b"\x02"))
+    track = VideoTrack.fromelement(parse("TrackEntry", video))
+    assert track.crop == {"top": 8, "bottom": 0, "left": 0, "right": 2}
+
+
 def test_simpletag():
     tag = SimpleTag.fromelement(parse("SimpleTag"))
     assert tag.language == "und"

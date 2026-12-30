@@ -31,7 +31,7 @@ def test_test1(samples):
     assert mkv.video_tracks[0].height == 480
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0
@@ -104,7 +104,7 @@ def test_test2(samples):
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width == 1354
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0
@@ -180,7 +180,7 @@ def test_test3(samples):
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0
@@ -253,7 +253,7 @@ def test_test5(samples):
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width == 1024
     assert mkv.video_tracks[0].display_height == 576
     assert mkv.video_tracks[0].display_unit == 0
@@ -423,7 +423,7 @@ def test_test6(samples):
     assert mkv.video_tracks[0].height == 480
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0
@@ -499,7 +499,7 @@ def test_test7(samples):
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0
@@ -575,7 +575,7 @@ def test_test8(samples):
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
     assert mkv.video_tracks[0].stereo_mode == 0
-    assert mkv.video_tracks[0].crop == {}
+    assert mkv.video_tracks[0].crop == {"top": 0, "bottom": 0, "left": 0, "right": 0}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
     assert mkv.video_tracks[0].display_unit == 0

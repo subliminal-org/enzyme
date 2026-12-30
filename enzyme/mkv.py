@@ -290,15 +290,9 @@ class VideoTrack(Track):
         videotrack.height = element["Video"].get("PixelHeight", 0)
         videotrack.interlaced = element["Video"].get("FlagInterlaced") == 1
         videotrack.stereo_mode = element["Video"].get("StereoMode")
-        videotrack.crop = {}
-        if "PixelCropTop" in element["Video"]:
-            videotrack.crop["top"] = element["Video"]["PixelCropTop"]
-        if "PixelCropBottom" in element["Video"]:
-            videotrack.crop["bottom"] = element["Video"]["PixelCropBottom"]
-        if "PixelCropLeft" in element["Video"]:
-            videotrack.crop["left"] = element["Video"]["PixelCropLeft"]
-        if "PixelCropRight" in element["Video"]:
-            videotrack.crop["right"] = element["Video"]["PixelCropRight"]
+        videotrack.crop = {
+            side: element["Video"].get(f"PixelCrop{side.capitalize()}") for side in ("top", "bottom", "left", "right")
+        }
         videotrack.display_width = element["Video"].get("DisplayWidth")
         videotrack.display_height = element["Video"].get("DisplayHeight")
         videotrack.display_unit = element["Video"].get("DisplayUnit")
