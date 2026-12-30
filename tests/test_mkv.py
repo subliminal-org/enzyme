@@ -1,12 +1,12 @@
-from datetime import timedelta, datetime
-from enzyme.mkv import MKV, VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK
 import io
 import os.path
-import requests
-import unittest
 import zipfile
-import pytest
+from datetime import datetime, timedelta
 
+import pytest
+import requests
+
+from enzyme.mkv import AUDIO_TRACK, MKV, SUBTITLE_TRACK, VIDEO_TRACK
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 
@@ -27,7 +27,7 @@ def data_files():
 
 
 def test_test1(data_files):
-    with io.open(os.path.join(DATA_DIR, "test1.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test1.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -100,7 +100,7 @@ def test_test1(data_files):
 
 
 def test_test2(data_files):
-    with io.open(os.path.join(DATA_DIR, "test2.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test2.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -176,7 +176,7 @@ def test_test2(data_files):
 
 
 def test_test3(data_files):
-    with io.open(os.path.join(DATA_DIR, "test3.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test3.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -252,7 +252,7 @@ def test_test3(data_files):
 
 
 def test_test5(data_files):
-    with io.open(os.path.join(DATA_DIR, "test5.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test5.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -419,7 +419,7 @@ def test_test5(data_files):
 
 
 def test_test6(data_files):
-    with io.open(os.path.join(DATA_DIR, "test6.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test6.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -495,7 +495,7 @@ def test_test6(data_files):
 
 
 def test_test7(data_files):
-    with io.open(os.path.join(DATA_DIR, "test7.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test7.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None
@@ -571,7 +571,7 @@ def test_test7(data_files):
 
 
 def test_test8(data_files):
-    with io.open(os.path.join(DATA_DIR, "test8.mkv"), "rb") as stream:
+    with open(os.path.join(DATA_DIR, "test8.mkv"), "rb") as stream:
         mkv = MKV(stream)
     # info
     assert mkv.info.title is None

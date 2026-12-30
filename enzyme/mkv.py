@@ -1,22 +1,22 @@
-from .exceptions import ParserError, MalformedMKVError
-from .parsers import ebml
-from datetime import timedelta
 import logging
+from datetime import timedelta
 
+from .exceptions import MalformedMKVError, ParserError
+from .parsers import ebml
 
 __all__ = [
-    "VIDEO_TRACK",
     "AUDIO_TRACK",
-    "SUBTITLE_TRACK",
     "MKV",
-    "Info",
-    "Track",
-    "VideoTrack",
+    "SUBTITLE_TRACK",
+    "VIDEO_TRACK",
     "AudioTrack",
+    "Chapter",
+    "Info",
+    "SimpleTag",
     "SubtitleTrack",
     "Tag",
-    "SimpleTag",
-    "Chapter",
+    "Track",
+    "VideoTrack",
 ]
 logger = logging.getLogger(__name__)
 
@@ -65,7 +65,7 @@ class MKV:
             seek_head.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
             self._parse_seekhead(seek_head, segment, stream, specs)
         except ParserError as e:
-            raise MalformedMKVError("Parsing error: %s" % e)
+            raise MalformedMKVError(f"Parsing error: {e}") from e
 
     def _parse_seekhead(self, seek_head, segment, stream, specs):
         for seek in seek_head:
@@ -137,12 +137,9 @@ class MKV:
         }
 
     def __repr__(self):
-        return "<%s [%r, %r, %r, %r]>" % (
-            self.__class__.__name__,
-            self.info,
-            self.video_tracks,
-            self.audio_tracks,
-            self.subtitle_tracks,
+        return (
+            f"<{self.__class__.__name__} "
+            f"[{self.info!r}, {self.video_tracks!r}, {self.audio_tracks!r}, {self.subtitle_tracks!r}]>"
         )
 
 
@@ -175,12 +172,7 @@ class Info:
         return cls(title, duration, date_utc, timecode_scale, muxing_app, writing_app)
 
     def __repr__(self):
-        return "<%s [title=%r, duration=%s, date=%s]>" % (
-            self.__class__.__name__,
-            self.title,
-            self.duration,
-            self.date_utc,
-        )
+        return f"<{self.__class__.__name__} [title={self.title!r}, duration={self.duration}, date={self.date_utc}]>"
 
     def __str__(self):
         return repr(self.__dict__)
@@ -245,7 +237,7 @@ class Track:
         )
 
     def __repr__(self):
-        return "<%s [%d, name=%r, language=%s]>" % (self.__class__.__name__, self.number, self.name, self.language)
+        return f"<{self.__class__.__name__} [{self.number}, name={self.name!r}, language={self.language}]>"
 
     def __str__(self):
         return str(self.__dict__)
@@ -267,7 +259,7 @@ class VideoTrack(Track):
         aspect_ratio_type=None,
         **kwargs,
     ):
-        super(VideoTrack, self).__init__(**kwargs)
+        super().__init__(**kwargs)
         self.width = width
         self.height = height
         self.interlaced = interlaced
@@ -286,7 +278,7 @@ class VideoTrack(Track):
         :type element: :class:`~enzyme.parsers.ebml.Element`
 
         """
-        videotrack = super(VideoTrack, cls).fromelement(element)
+        videotrack = super().fromelement(element)
         videotrack.width = element["Video"].get("PixelWidth", 0)
         videotrack.height = element["Video"].get("PixelHeight", 0)
         videotrack.interlaced = bool(element["Video"].get("FlagInterlaced", False))
@@ -307,14 +299,9 @@ class VideoTrack(Track):
         return videotrack
 
     def __repr__(self):
-        return "<%s [%d, %dx%d, %s, name=%r, language=%s]>" % (
-            self.__class__.__name__,
-            self.number,
-            self.width,
-            self.height,
-            self.codec_id,
-            self.name,
-            self.language,
+        return (
+            f"<{self.__class__.__name__} [{self.number}, {self.width}x{self.height}, {self.codec_id}, "
+            f"name={self.name!r}, language={self.language}]>"
         )
 
     def __str__(self):
@@ -327,7 +314,7 @@ class AudioTrack(Track):
     def __init__(
         self, sampling_frequency=None, channels=None, output_sampling_frequency=None, bit_depth=None, **kwargs
     ):
-        super(AudioTrack, self).__init__(**kwargs)
+        super().__init__(**kwargs)
         self.sampling_frequency = sampling_frequency
         self.channels = channels
         self.output_sampling_frequency = output_sampling_frequency
@@ -341,7 +328,7 @@ class AudioTrack(Track):
         :type element: :class:`~enzyme.parsers.ebml.Element`
 
         """
-        audiotrack = super(AudioTrack, cls).fromelement(element)
+        audiotrack = super().fromelement(element)
         audiotrack.sampling_frequency = element["Audio"].get("SamplingFrequency", 8000.0)
         audiotrack.channels = element["Audio"].get("Channels", 1)
         audiotrack.output_sampling_frequency = element["Audio"].get("OutputSamplingFrequency")
@@ -349,14 +336,9 @@ class AudioTrack(Track):
         return audiotrack
 
     def __repr__(self):
-        return "<%s [%d, %d channel(s), %.0fHz, %s, name=%r, language=%s]>" % (
-            self.__class__.__name__,
-            self.number,
-            self.channels,
-            self.sampling_frequency,
-            self.codec_id,
-            self.name,
-            self.language,
+        return (
+            f"<{self.__class__.__name__} [{self.number}, {self.channels} channel(s), {self.sampling_frequency:.0f}Hz, "
+            f"{self.codec_id}, name={self.name!r}, language={self.language}]>"
         )
 
 
@@ -381,12 +363,13 @@ class Tag:
         :type element: :class:`~enzyme.parsers.ebml.Element`
 
         """
-        targets = element["Targets"] if "Targets" in element else []
+        # get() raises on master elements
+        targets = element["Targets"] if "Targets" in element else []  # noqa: SIM401
         simpletags = [SimpleTag.fromelement(s) for s in element if s.name == "SimpleTag"]
         return cls(targets, simpletags)
 
     def __repr__(self):
-        return "<%s [targets=%r, simpletags=%r]>" % (self.__class__.__name__, self.targets, self.simpletags)
+        return f"<{self.__class__.__name__} [targets={self.targets!r}, simpletags={self.simpletags!r}]>"
 
 
 class SimpleTag:
@@ -415,12 +398,9 @@ class SimpleTag:
         return cls(name, language, default, string, binary)
 
     def __repr__(self):
-        return "<%s [%s, language=%s, default=%s, string=%s]>" % (
-            self.__class__.__name__,
-            self.name,
-            self.language,
-            self.default,
-            self.string,
+        return (
+            f"<{self.__class__.__name__} "
+            f"[{self.name}, language={self.language}, default={self.default}, string={self.string}]>"
         )
 
 
@@ -466,4 +446,4 @@ class Chapter:
         return cls(start, hidden, enabled, end)
 
     def __repr__(self):
-        return "<%s [%s, enabled=%s]>" % (self.__class__.__name__, self.start, self.enabled)
+        return f"<{self.__class__.__name__} [{self.start}, enabled={self.enabled}]>"

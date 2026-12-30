@@ -19,6 +19,17 @@ Parse a MKV file metadata:
 [<AudioTrack [1, 2 channel(s), 44100Hz, A_MS/ACM, name=u'Audio\x00', language=None]>]
 ```
 
+## Development
+
+Install [uv](https://docs.astral.sh/uv/), then:
+
+```shell
+uv run pytest --cov
+uv run ruff format
+uv run ruff check --fix
+uv run ty check
+```
+
 ## License
 
 Enzyme is licensed under the MIT license.

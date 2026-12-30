@@ -1,29 +1,37 @@
-from ...exceptions import ReadError
-from .readers import *
-from xml.dom import minidom
 import logging
+from importlib.resources import files
+from typing import Any
+from xml.dom import minidom
 
-try:
-    from importlib.resources import files
-except ImportError:
-    from importlib_resources import files  # type: ignore[assignment,no-redef,import-not-found]
+from ...exceptions import ReadError
+from .readers import (
+    read_element_binary,
+    read_element_date,
+    read_element_float,
+    read_element_id,
+    read_element_integer,
+    read_element_size,
+    read_element_string,
+    read_element_uinteger,
+    read_element_unicode,
+)
 
 __all__ = [
-    "INTEGER",
-    "UINTEGER",
-    "FLOAT",
-    "STRING",
-    "UNICODE",
-    "DATE",
-    "MASTER",
     "BINARY",
-    "SPEC_TYPES",
+    "DATE",
+    "FLOAT",
+    "INTEGER",
+    "MASTER",
     "READERS",
+    "SPEC_TYPES",
+    "STRING",
+    "UINTEGER",
+    "UNICODE",
     "Element",
     "MasterElement",
+    "get_matroska_specs",
     "parse",
     "parse_element",
-    "get_matroska_specs",
 ]
 logger = logging.getLogger(__name__)
 
@@ -60,7 +68,8 @@ class Element:
 
     :param int id: id of the element, best represented as hexadecimal (0x18538067 for Matroska Segment element)
     :param type: type of the element
-    :type type: :data:`INTEGER`, :data:`UINTEGER`, :data:`FLOAT`, :data:`STRING`, :data:`UNICODE`, :data:`DATE`, :data:`MASTER` or :data:`BINARY`
+    :type type: :data:`INTEGER`, :data:`UINTEGER`, :data:`FLOAT`, :data:`STRING`, :data:`UNICODE`, :data:`DATE`,
+        :data:`MASTER` or :data:`BINARY`
     :param string name: name of the element
     :param int level: level of the element
     :param int position: position of element's data
@@ -78,10 +87,10 @@ class Element:
         self.level = level
         self.position = position
         self.size = size
-        self.data = data
+        self.data: Any = data
 
     def __repr__(self):
-        return "<%s [%s, %r]>" % (self.__class__.__name__, self.name, self.data)
+        return f"<{self.__class__.__name__} [{self.name}, {self.data!r}]>"
 
 
 class MasterElement(Element):
@@ -110,7 +119,7 @@ class MasterElement(Element):
     """
 
     def __init__(self, id=None, name=None, level=None, position=None, size=None, data=None):  # @ReservedAssignment
-        super(MasterElement, self).__init__(id, MASTER, name, level, position, size, data)
+        super().__init__(id, MASTER, name, level, position, size, data)
 
     def load(self, stream, specs, ignore_element_types=None, ignore_element_names=None, max_level=None):
         """Load children :class:`Elements <Element>` with level lower or equal to the `max_level`
@@ -138,7 +147,7 @@ class MasterElement(Element):
             return default
         element = self[name]
         if element.type == MASTER:
-            raise ValueError("%s is a MasterElement" % name)
+            raise ValueError(f"{name} is a MasterElement")
         return element.data
 
     def __getitem__(self, key):
@@ -148,7 +157,7 @@ class MasterElement(Element):
         if not children:
             raise KeyError(key)
         if len(children) > 1:
-            raise KeyError("More than 1 child with key %s (%d)" % (key, len(children)))
+            raise KeyError(f"More than 1 child with key {key} ({len(children)})")
         return children[0]
 
     def __contains__(self, item):
@@ -242,7 +251,7 @@ def parse_element(
     if element_size is None:
         raise ReadError("Cannot read element size")
     if element_id not in specs:
-        logger.error("Element with id 0x%x is not in the specs" % element_id)
+        logger.error("Element with id 0x%x is not in the specs", element_id)
         stream.seek(element_size, 1)
         return None
     element_type, element_name, element_level = specs[element_id]
@@ -265,11 +274,11 @@ def get_matroska_specs(webm_only=False):
 
     """
     specs = {}
-    spec_file = files(__package__).joinpath("specs", "matroska.xml")
+    spec_file = files(__package__).joinpath("specs", "matroska.xml")  # ty: ignore[invalid-argument-type]
     with spec_file.open("rb") as resource:
-        xmldoc = minidom.parse(resource)
+        xmldoc = minidom.parse(resource)  # noqa: S318
         for element in xmldoc.getElementsByTagName("element"):
-            if not webm_only or element.hasAttribute("webm") and element.getAttribute("webm") == "1":
+            if not webm_only or (element.hasAttribute("webm") and element.getAttribute("webm") == "1"):
                 specs[int(element.getAttribute("id"), 16)] = (
                     SPEC_TYPES[element.getAttribute("type")],
                     element.getAttribute("name"),
