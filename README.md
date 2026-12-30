@@ -99,3 +99,7 @@ uv run ty check          # check types
 ## 📄 License
 
 [MIT](https://github.com/subliminal-org/enzyme/blob/main/LICENSE) © Antoine Bertin
+
+The bundled [EBML](https://github.com/ietf-wg-cellar/ebml-specification) and
+[Matroska](https://github.com/ietf-wg-cellar/matroska-specification) specifications are the work of the IETF CELLAR
+working group, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

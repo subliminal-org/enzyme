@@ -60,3 +60,17 @@ def test_parse_ignore_element_names(stream, validation):
 def test_parse_max_level(stream, validation):
     elements = ebml.parse(stream, ebml.get_matroska_specs(), max_level=3)
     check_elements(elements, validation, max_level=3)
+
+
+@pytest.mark.parametrize("webm_only", [False, True])
+def test_specs(webm_only):
+    specs = ebml.get_matroska_specs(webm_only)
+    assert specs[0x1A45DFA3] == (ebml.MASTER, "EBML", 0)
+    assert specs[0xEC] == (ebml.BINARY, "Void", -1)
+    assert specs[0xE7] == (ebml.UINTEGER, "Timestamp", 2)
+    assert (0x22B59D in specs) is not webm_only
+
+
+def test_specs_are_not_shared():
+    ebml.get_matroska_specs().clear()
+    assert ebml.get_matroska_specs()

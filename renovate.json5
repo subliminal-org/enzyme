@@ -22,7 +22,7 @@
     },
     {
       description: "These run in jobs that can write to the repository or publish, which CI skips on a branch",
-      matchPackageNames: ["actions/download-artifact", "googleapis/release-please-action", "pypa/gh-action-pypi-publish"],
+      matchPackageNames: ["actions/download-artifact", "googleapis/release-please-action", "peter-evans/create-pull-request", "pypa/gh-action-pypi-publish"],
       automerge: false,
     },
   ],

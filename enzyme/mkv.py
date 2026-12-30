@@ -147,10 +147,10 @@ class Info:
     """Object for the Info EBML element"""
 
     def __init__(
-        self, title=None, duration=None, date_utc=None, timecode_scale=None, muxing_app=None, writing_app=None
+        self, title=None, duration=None, date_utc=None, timestamp_scale=None, muxing_app=None, writing_app=None
     ):
         self.title = title
-        self.duration = timedelta(microseconds=duration * (timecode_scale or 1000000) // 1000) if duration else None
+        self.duration = timedelta(microseconds=duration * (timestamp_scale or 1000000) // 1000) if duration else None
         self.date_utc = date_utc
         self.muxing_app = muxing_app
         self.writing_app = writing_app
@@ -166,10 +166,10 @@ class Info:
         title = element.get("Title")
         duration = element.get("Duration")
         date_utc = element.get("DateUTC")
-        timecode_scale = element.get("TimecodeScale")
+        timestamp_scale = element.get("TimestampScale")
         muxing_app = element.get("MuxingApp")
         writing_app = element.get("WritingApp")
-        return cls(title, duration, date_utc, timecode_scale, muxing_app, writing_app)
+        return cls(title, duration, date_utc, timestamp_scale, muxing_app, writing_app)
 
     def __repr__(self):
         return f"<{self.__class__.__name__} [title={self.title!r}, duration={self.duration}, date={self.date_utc}]>"

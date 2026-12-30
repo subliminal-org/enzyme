@@ -1,4 +1,5 @@
 import logging
+from functools import cache
 from importlib.resources import files
 from typing import Any
 from xml.dom import minidom
@@ -265,23 +266,43 @@ def parse_element(
     return element
 
 
-def get_matroska_specs(webm_only=False):
-    """Get the Matroska specs
+def read_schema(schema, webm_only=False):
+    """Read the elements that an EBML schema declares
 
-    :param bool webm_only: load *only* WebM specs
-    :return: the specs in the appropriate format. See :ref:`specs`
+    :param bytes schema: the XML document
+    :param bool webm_only: read *only* the elements that WebM supports
+    :return: type, name and level of the elements, by id
     :rtype: dict
 
     """
     specs = {}
-    spec_file = files(__package__).joinpath("specs", "matroska.xml")  # ty: ignore[invalid-argument-type]
-    with spec_file.open("rb") as resource:
-        xmldoc = minidom.parse(resource)  # noqa: S318
-        for element in xmldoc.getElementsByTagName("element"):
-            if not webm_only or (element.hasAttribute("webm") and element.getAttribute("webm") == "1"):
-                specs[int(element.getAttribute("id"), 16)] = (
-                    SPEC_TYPES[element.getAttribute("type")],
-                    element.getAttribute("name"),
-                    int(element.getAttribute("level")),
-                )
+    for element in minidom.parseString(schema).getElementsByTagName("element"):  # noqa: S318
+        if webm_only and not any(e.getAttribute("webm") == "1" for e in element.getElementsByTagName("extension")):
+            continue
+        path = element.getAttribute("path")
+        specs[int(element.getAttribute("id"), 16)] = (
+            SPEC_TYPES[element.getAttribute("type")],
+            element.getAttribute("name"),
+            # Void and CRC-32 go at any level: their path is like \(1-\)CRC-32
+            -1 if "(" in path else path.count("\\") - 1,
+        )
     return specs
+
+
+@cache
+def _load_matroska_specs(webm_only):
+    folder = files(__package__).joinpath("specs")  # ty: ignore[invalid-argument-type]
+    return read_schema(folder.joinpath("ebml.xml").read_bytes()) | read_schema(
+        folder.joinpath("matroska.xml").read_bytes(), webm_only
+    )
+
+
+def get_matroska_specs(webm_only=False):
+    """Get the Matroska specs
+
+    :param bool webm_only: load *only* WebM specs
+    :return: type, name and level of the elements, by id
+    :rtype: dict
+
+    """
+    return _load_matroska_specs(webm_only).copy()
