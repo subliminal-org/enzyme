@@ -47,6 +47,12 @@ def test_tracks():
     assert (audio.sampling_frequency, audio.channels) == (8000.0, 1)
 
 
+@pytest.mark.parametrize(("value", "expected"), [(0, False), (1, True), (2, False)])
+def test_interlaced(value, expected):
+    video = encode("Video", encode("FlagInterlaced", bytes([value])))
+    assert VideoTrack.fromelement(parse("TrackEntry", video)).interlaced is expected
+
+
 def test_simpletag():
     tag = SimpleTag.fromelement(parse("SimpleTag"))
     assert tag.language == "und"

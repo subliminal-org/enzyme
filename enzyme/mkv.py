@@ -288,7 +288,7 @@ class VideoTrack(Track):
         videotrack = super().fromelement(element)
         videotrack.width = element["Video"].get("PixelWidth", 0)
         videotrack.height = element["Video"].get("PixelHeight", 0)
-        videotrack.interlaced = bool(element["Video"].get("FlagInterlaced"))
+        videotrack.interlaced = element["Video"].get("FlagInterlaced") == 1
         videotrack.stereo_mode = element["Video"].get("StereoMode")
         videotrack.crop = {}
         if "PixelCropTop" in element["Video"]:
