@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
 
 
+def _get_language(element, name):
+    # The specification ignores this element, and so its default, next to its BCP 47 version
+    if name not in element and f"{name}BCP47" in element:
+        return None
+    return element.get(name)
+
+
 class MKV:
     """Matroska Video file
 
@@ -216,11 +223,11 @@ class Track:
         type = element.get("TrackType")  # @ReservedAssignment
         number = element.get("TrackNumber", 0)
         name = element.get("Name")
-        language = element.get("Language")
-        enabled = bool(element.get("FlagEnabled", 1))
-        default = bool(element.get("FlagDefault", 1))
-        forced = bool(element.get("FlagForced", 0))
-        lacing = bool(element.get("FlagLacing", 1))
+        language = _get_language(element, "Language")
+        enabled = bool(element.get("FlagEnabled"))
+        default = bool(element.get("FlagDefault"))
+        forced = bool(element.get("FlagForced"))
+        lacing = bool(element.get("FlagLacing"))
         codec_id = element.get("CodecID")
         codec_name = element.get("CodecName")
         return cls(
@@ -281,7 +288,7 @@ class VideoTrack(Track):
         videotrack = super().fromelement(element)
         videotrack.width = element["Video"].get("PixelWidth", 0)
         videotrack.height = element["Video"].get("PixelHeight", 0)
-        videotrack.interlaced = bool(element["Video"].get("FlagInterlaced", False))
+        videotrack.interlaced = bool(element["Video"].get("FlagInterlaced"))
         videotrack.stereo_mode = element["Video"].get("StereoMode")
         videotrack.crop = {}
         if "PixelCropTop" in element["Video"]:
@@ -329,8 +336,8 @@ class AudioTrack(Track):
 
         """
         audiotrack = super().fromelement(element)
-        audiotrack.sampling_frequency = element["Audio"].get("SamplingFrequency", 8000.0)
-        audiotrack.channels = element["Audio"].get("Channels", 1)
+        audiotrack.sampling_frequency = element["Audio"].get("SamplingFrequency")
+        audiotrack.channels = element["Audio"].get("Channels")
         audiotrack.output_sampling_frequency = element["Audio"].get("OutputSamplingFrequency")
         audiotrack.bit_depth = element["Audio"].get("BitDepth")
         return audiotrack
@@ -391,8 +398,8 @@ class SimpleTag:
 
         """
         name = element.get("TagName")
-        language = element.get("TagLanguage", "und")
-        default = element.get("TagDefault", True)
+        language = element.get("TagLanguage")
+        default = bool(element.get("TagDefault"))
         string = element.get("TagString")
         binary = element.get("TagBinary")
         return cls(name, language, default, string, binary)
@@ -431,8 +438,8 @@ class Chapter:
 
         """
         start = timedelta(microseconds=element.get("ChapterTimeStart") // 1000)
-        hidden = element.get("ChapterFlagHidden", False)
-        enabled = element.get("ChapterFlagEnabled", True)
+        hidden = bool(element.get("ChapterFlagHidden"))
+        enabled = bool(element.get("ChapterFlagEnabled"))
         end = element.get("ChapterTimeEnd")
         chapterdisplays = [c for c in element if c.name == "ChapterDisplay"]
         if len(chapterdisplays) > 1:
@@ -441,7 +448,7 @@ class Chapter:
             )
         if chapterdisplays:
             string = chapterdisplays[0].get("ChapString")
-            language = chapterdisplays[0].get("ChapLanguage")
+            language = _get_language(chapterdisplays[0], "ChapLanguage")
             return cls(start, hidden, enabled, end, string, language)
         return cls(start, hidden, enabled, end)
 

@@ -1,7 +1,8 @@
 import logging
+from collections import defaultdict
 from functools import cache
 from importlib.resources import files
-from typing import Any
+from typing import Any, NamedTuple
 from xml.dom import minidom
 
 from ...exceptions import ReadError
@@ -30,6 +31,7 @@ __all__ = [
     "UNICODE",
     "Element",
     "MasterElement",
+    "Spec",
     "get_matroska_specs",
     "parse",
     "parse_element",
@@ -62,6 +64,26 @@ READERS = {
     DATE: read_element_date,
     BINARY: read_element_binary,
 }
+
+# Readers of the default values in a schema
+DEFAULT_READERS = {
+    INTEGER: int,
+    UINTEGER: int,
+    FLOAT: float.fromhex,
+    STRING: str,
+    UNICODE: str,
+}
+
+
+class Spec(NamedTuple):
+    """What a schema declares for an element"""
+
+    type: int
+    name: str
+    level: int
+    default: Any
+    #: default values of the mandatory children, by name
+    child_defaults: dict[str, Any]
 
 
 class Element:
@@ -104,6 +126,7 @@ class MasterElement(Element):
     :param int size: size of element's data
     :param data: child elements
     :type data: list of :class:`Element`
+    :param dict defaults: values that :meth:`get` returns for missing children, by name
 
     :class:`MasterElement` implements some magic methods to ease manipulation. Thus, a MasterElement supports
     the `in` keyword to test for the presence of a child element by its name and gives access to it
@@ -119,8 +142,11 @@ class MasterElement(Element):
 
     """
 
-    def __init__(self, id=None, name=None, level=None, position=None, size=None, data=None):  # @ReservedAssignment
+    def __init__(
+        self, id=None, name=None, level=None, position=None, size=None, data=None, defaults=None
+    ):  # @ReservedAssignment
         super().__init__(id, MASTER, name, level, position, size, data)
+        self.defaults = defaults if defaults is not None else {}
 
     def load(self, stream, specs, ignore_element_types=None, ignore_element_names=None, max_level=None):
         """Load children :class:`Elements <Element>` with level lower or equal to the `max_level`
@@ -137,15 +163,15 @@ class MasterElement(Element):
         self.data = parse(stream, specs, self.size, ignore_element_types, ignore_element_names, max_level)
 
     def get(self, name, default=None):
-        """Convenience method for ``master_element[name].data if name in master_element else default``
+        """Get the data of a child element
 
         :param string name: the name of the child to get
-        :param default: default value if `name` is not in the :class:`MasterElement`
-        :return: the data of the child :class:`Element` or `default`
+        :param default: value for a missing child, the one of the specs if None
+        :return: the data of the child :class:`Element` or its default value
 
         """
         if name not in self:
-            return default
+            return default if default is not None else self.defaults.get(name)
         element = self[name]
         if element.type == MASTER:
             raise ValueError(f"{name} is a MasterElement")
@@ -255,14 +281,19 @@ def parse_element(
         logger.error("Element with id 0x%x is not in the specs", element_id)
         stream.seek(element_size, 1)
         return None
-    element_type, element_name, element_level = specs[element_id]
-    if element_type == MASTER:
-        element = MasterElement(element_id, element_name, element_level, stream.tell(), element_size)
+    spec = specs[element_id]
+    if spec.type == MASTER:
+        element = MasterElement(
+            element_id, spec.name, spec.level, stream.tell(), element_size, defaults=spec.child_defaults
+        )
         if load_children:
             element.data = parse(stream, specs, element.size, ignore_element_types, ignore_element_names, max_level)
     else:
-        element = Element(element_id, element_type, element_name, element_level, stream.tell(), element_size)
-        element.data = READERS[element_type](stream, element_size)
+        element = Element(element_id, spec.type, spec.name, spec.level, stream.tell(), element_size)
+        if element_size == 0 and spec.default is not None:
+            element.data = spec.default
+        else:
+            element.data = READERS[spec.type](stream, element_size)
     return element
 
 
@@ -271,21 +302,28 @@ def read_schema(schema, webm_only=False):
 
     :param bytes schema: the XML document
     :param bool webm_only: read *only* the elements that WebM supports
-    :return: type, name and level of the elements, by id
+    :return: :class:`Spec` of the elements, by id
     :rtype: dict
 
     """
     specs = {}
+    child_defaults = defaultdict(dict)
     for element in minidom.parseString(schema).getElementsByTagName("element"):  # noqa: S318
         if webm_only and not any(e.getAttribute("webm") == "1" for e in element.getElementsByTagName("extension")):
             continue
         path = element.getAttribute("path")
-        specs[int(element.getAttribute("id"), 16)] = (
-            SPEC_TYPES[element.getAttribute("type")],
-            element.getAttribute("name"),
-            # Void and CRC-32 go at any level: their path is like \(1-\)CRC-32
-            -1 if "(" in path else path.count("\\") - 1,
-        )
+        name = element.getAttribute("name")
+        element_type = SPEC_TYPES[element.getAttribute("type")]
+        default = None
+        if element.hasAttribute("default"):
+            default = DEFAULT_READERS[element_type](element.getAttribute("default"))
+            # A missing optional element has no value, even with a default: that one is for an empty element
+            if int(element.getAttribute("minOccurs") or 0) > 0:
+                child_defaults[path.rpartition("\\")[0]][name] = default
+        # Void and CRC-32 go at any level: their path is like \(1-\)CRC-32
+        level = -1 if "(" in path else path.count("\\") - 1
+        # Children can come later in the schema: they fill the same dict
+        specs[int(element.getAttribute("id"), 16)] = Spec(element_type, name, level, default, child_defaults[path])
     return specs
 
 
@@ -301,7 +339,7 @@ def get_matroska_specs(webm_only=False):
     """Get the Matroska specs
 
     :param bool webm_only: load *only* WebM specs
-    :return: type, name and level of the elements, by id
+    :return: :class:`Spec` of the elements, by id
     :rtype: dict
 
     """

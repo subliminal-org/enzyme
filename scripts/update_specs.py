@@ -24,8 +24,8 @@ def download(url):
 
 
 def describe(spec):
-    element_type, name, level = spec
-    return f"`{name}` ({TYPES[element_type]}, level {level})"
+    default = "" if spec.default is None else f", default {spec.default}"
+    return f"`{spec.name}` ({TYPES[spec.type]}, level {spec.level}{default})"
 
 
 def main():
@@ -40,7 +40,9 @@ def main():
     added = [f"- {describe(new[i])}" for i in sorted(new.keys() - old.keys())]
     removed = [f"- {describe(old[i])}" for i in sorted(old.keys() - new.keys())]
     changed = [
-        f"- {describe(old[i])} → {describe(new[i])}" for i in sorted(old.keys() & new.keys()) if old[i] != new[i]
+        f"- {describe(old[i])} → {describe(new[i])}"
+        for i in sorted(old.keys() & new.keys())
+        if describe(old[i]) != describe(new[i])
     ]
     if not (added or removed or changed):
         return

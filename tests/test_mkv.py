@@ -30,11 +30,11 @@ def test_test1(samples):
     assert mkv.video_tracks[0].width == 854
     assert mkv.video_tracks[0].height == 480
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1
@@ -103,11 +103,11 @@ def test_test2(samples):
     assert mkv.video_tracks[0].width == 1024
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width == 1354
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1
@@ -179,18 +179,18 @@ def test_test3(samples):
     assert mkv.video_tracks[0].width == 1024
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1
     assert mkv.audio_tracks[0].type == AUDIO_TRACK
     assert mkv.audio_tracks[0].number == 2
     assert mkv.audio_tracks[0].name is None
-    assert mkv.audio_tracks[0].language is None
+    assert mkv.audio_tracks[0].language == "eng"
     assert mkv.audio_tracks[0].enabled is True
     assert mkv.audio_tracks[0].default is True
     assert mkv.audio_tracks[0].forced is False
@@ -252,11 +252,11 @@ def test_test5(samples):
     assert mkv.video_tracks[0].width == 1024
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width == 1024
     assert mkv.video_tracks[0].display_height == 576
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio tracks
     assert len(mkv.audio_tracks) == 2
@@ -277,7 +277,7 @@ def test_test5(samples):
     assert mkv.audio_tracks[1].type == AUDIO_TRACK
     assert mkv.audio_tracks[1].number == 10
     assert mkv.audio_tracks[1].name == "Commentary"
-    assert mkv.audio_tracks[1].language is None
+    assert mkv.audio_tracks[1].language == "eng"
     assert mkv.audio_tracks[1].enabled is True
     assert mkv.audio_tracks[1].default is False
     assert mkv.audio_tracks[1].forced is False
@@ -293,7 +293,7 @@ def test_test5(samples):
     assert mkv.subtitle_tracks[0].type == SUBTITLE_TRACK
     assert mkv.subtitle_tracks[0].number == 3
     assert mkv.subtitle_tracks[0].name is None
-    assert mkv.subtitle_tracks[0].language is None
+    assert mkv.subtitle_tracks[0].language == "eng"
     assert mkv.subtitle_tracks[0].enabled is True
     assert mkv.subtitle_tracks[0].default is True
     assert mkv.subtitle_tracks[0].forced is False
@@ -422,11 +422,11 @@ def test_test6(samples):
     assert mkv.video_tracks[0].width == 854
     assert mkv.video_tracks[0].height == 480
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1
@@ -498,11 +498,11 @@ def test_test7(samples):
     assert mkv.video_tracks[0].width == 1024
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1
@@ -574,11 +574,11 @@ def test_test8(samples):
     assert mkv.video_tracks[0].width == 1024
     assert mkv.video_tracks[0].height == 576
     assert mkv.video_tracks[0].interlaced is False
-    assert mkv.video_tracks[0].stereo_mode is None
+    assert mkv.video_tracks[0].stereo_mode == 0
     assert mkv.video_tracks[0].crop == {}
     assert mkv.video_tracks[0].display_width is None
     assert mkv.video_tracks[0].display_height is None
-    assert mkv.video_tracks[0].display_unit is None
+    assert mkv.video_tracks[0].display_unit == 0
     assert mkv.video_tracks[0].aspect_ratio_type is None
     # audio track
     assert len(mkv.audio_tracks) == 1

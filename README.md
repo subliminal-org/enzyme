@@ -41,10 +41,10 @@ pip install enzyme
 >>> [track.channels for track in mkv.audio_tracks]
 [2, 1]
 >>> [track.language for track in mkv.subtitle_tracks]
-[None, 'hun', 'ger', 'fre', 'spa', 'ita', 'jpn', 'und']
+['eng', 'hun', 'ger', 'fre', 'spa', 'ita', 'jpn', 'und']
 ```
 
-The language is the one written in the file, or `None` when the file has none.
+A track without a language is in English: values missing from the file are the defaults of the Matroska specification.
 
 ### 🏷️ Tags and chapters
 

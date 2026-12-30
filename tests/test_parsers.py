@@ -65,9 +65,9 @@ def test_parse_max_level(stream, validation):
 @pytest.mark.parametrize("webm_only", [False, True])
 def test_specs(webm_only):
     specs = ebml.get_matroska_specs(webm_only)
-    assert specs[0x1A45DFA3] == (ebml.MASTER, "EBML", 0)
-    assert specs[0xEC] == (ebml.BINARY, "Void", -1)
-    assert specs[0xE7] == (ebml.UINTEGER, "Timestamp", 2)
+    assert specs[0x1A45DFA3][:3] == (ebml.MASTER, "EBML", 0)
+    assert specs[0xEC][:3] == (ebml.BINARY, "Void", -1)
+    assert specs[0xE7][:3] == (ebml.UINTEGER, "Timestamp", 2)
     assert (0x22B59D in specs) is not webm_only
 
 
