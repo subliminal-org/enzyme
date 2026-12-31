@@ -432,14 +432,6 @@ class Colour:
         )
 
 
-def _read_colour(video):
-    try:
-        return Colour.fromelement(video["Colour"]) if "Colour" in video else None
-    except KeyError as e:
-        logger.warning("Skipping damaged Colour element: %r", e)
-        return None
-
-
 class VideoTrack(Track):
     def __init__(
         self,
@@ -481,7 +473,8 @@ class VideoTrack(Track):
         videotrack.display_height = element["Video"].get("DisplayHeight")
         videotrack.display_unit = element["Video"].get("DisplayUnit")
         videotrack.aspect_ratio_type = element["Video"].get("AspectRatioType")
-        videotrack.colour = _read_colour(element["Video"])
+        if "Colour" in element["Video"]:
+            videotrack.colour = Colour.fromelement(element["Video"]["Colour"])
         return videotrack
 
     def __repr__(self):

@@ -133,18 +133,6 @@ def test_no_colour():
     assert read_colour(encode("Colour")).mastering_metadata is None
 
 
-@pytest.mark.parametrize(
-    "children",
-    [
-        pytest.param([encode("Colour")] * 2, id="two Colour"),
-        pytest.param([encode("Colour", encode("Range", b"\1") * 2)], id="two Range"),
-    ],
-)
-def test_damaged_colour(children, caplog):
-    assert read_colour(*children) is None
-    assert "Skipping damaged Colour" in caplog.text
-
-
 def test_colour_to_dict():
     colour = encode("Colour", encode("MasteringMetadata"))
     track = encode("TrackEntry", encode("TrackType", b"\1"), encode("Video", colour))
