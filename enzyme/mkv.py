@@ -1,5 +1,6 @@
 import io
 import logging
+import zlib
 from datetime import timedelta
 from typing import BinaryIO
 
@@ -26,6 +27,8 @@ logger = logging.getLogger(__name__)
 
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
 MAX_JUNK = 4096
+# A damaged size can cover the whole file
+MAX_CRC_SIZE = 16 * 1024 * 1024
 
 
 def _get_languages(element, name):
@@ -80,12 +83,25 @@ def _iter_segment(stream, specs, position):
             return
 
 
+def _has_wrong_crc(stream, specs, element):
+    if not 0 < element.size <= MAX_CRC_SIZE:
+        return False
+    ebml.seek(stream, element.position)
+    crc = ebml.parse_element(stream, specs)
+    if crc is None or crc.name != "CRC-32":
+        return False
+    data = stream.read(max(element.position + element.size - stream.tell(), 0))
+    return zlib.crc32(data) != int.from_bytes(crc.data.getvalue(), "little")
+
+
 def _load_element(stream, specs, name, position):
     ebml.seek(stream, position)
     element = ebml.parse_element(stream, specs)
     if element is None or element.name != name:
         raise MalformedMKVError(f"No {name} found")
     element.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
+    if _has_wrong_crc(stream, specs, element):
+        logger.warning("The %s element at position %d doesn't match its CRC-32", name, position)
     return element
 
 
