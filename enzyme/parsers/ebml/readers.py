@@ -4,7 +4,7 @@ from io import BytesIO
 from struct import unpack
 from typing import BinaryIO
 
-from ...exceptions import ReadError, SizeError
+from ...exceptions import ParserError, ReadError, SizeError
 
 __all__ = [
     "read_element_binary",
@@ -35,9 +35,13 @@ def _read(stream: BinaryIO, size: int) -> bytes:
     return data
 
 
-def _read_text(stream: BinaryIO, size: int) -> bytes:
+def _read_text(stream: BinaryIO, size: int, encoding: str) -> str:
     # A writer can shorten a text without moving what follows: the rest is null bytes, or the end of the old text
-    return _read(stream, size).partition(b"\0")[0]
+    data = _read(stream, size).partition(b"\0")[0]
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError as e:
+        raise ParserError(f"Invalid text: {e}") from e
 
 
 def read_element_id(stream: BinaryIO) -> int | None:
@@ -144,11 +148,11 @@ def read_element_float(stream: BinaryIO, size: int) -> float:
 
 
 def read_element_string(stream: BinaryIO, size: int) -> str:
-    return _read_text(stream, size).decode("ascii", "replace")
+    return _read_text(stream, size, "ascii")
 
 
 def read_element_unicode(stream: BinaryIO, size: int) -> str:
-    return _read_text(stream, size).decode("utf-8", "replace")
+    return _read_text(stream, size, "utf-8")
 
 
 def read_element_date(stream: BinaryIO, size: int) -> datetime:
@@ -159,4 +163,4 @@ def read_element_date(stream: BinaryIO, size: int) -> datetime:
 
 
 def read_element_binary(stream: BinaryIO, size: int) -> BytesIO:
-    return BytesIO(_read_available(stream, size))
+    return BytesIO(_read(stream, size))

@@ -1,4 +1,4 @@
-__all__ = ["Error", "MalformedMKVError", "ParserError", "ReadError", "SizeError"]
+__all__ = ["Error", "LimitError", "MalformedMKVError", "ParserError", "ReadError", "SizeError"]
 
 
 class Error(Exception):
@@ -14,6 +14,14 @@ class ParserError(Error):
 
 
 class ReadError(ParserError):
+    """The data ends too early, or was never written"""
+
+    pass
+
+
+class LimitError(ParserError):
+    """Reading more could take too much memory or time"""
+
     pass
 
 

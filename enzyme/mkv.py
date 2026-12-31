@@ -4,7 +4,7 @@ import zlib
 from datetime import timedelta
 from typing import BinaryIO
 
-from .exceptions import MalformedMKVError, ParserError, ReadError
+from .exceptions import LimitError, MalformedMKVError, ParserError, ReadError
 from .parsers import ebml
 
 __all__ = [
@@ -33,15 +33,15 @@ MAX_DATA_SIZE = 16 * 1024 * 1024
 MAX_CRC_SIZE = 16 * 1024 * 1024
 # CodecPrivate can take several MiB, such as for subtitles in the ASS format
 IGNORED_ELEMENTS = ["Void", "CRC-32", "CodecPrivate"]
+# These can be repeated as copies, so that a valid one can replace a damaged one
+RECURRING_ELEMENTS = ("Info", "Tracks", "Chapters")
 
 
 def _get_languages(element, name):
-    # A chapter can have several of each: use the first one
-    first = {e.name: e.data for e in reversed(element.data)}
-    language_ietf = first.get(f"{name}BCP47")
+    language_ietf = element.get(f"{name}BCP47")
     # The specification ignores `name`, and so its default, next to its BCP 47 version
     default = element.defaults.get(name) if language_ietf is None else None
-    return first.get(name, default), language_ietf
+    return (element[name].data if name in element else default), language_ietf
 
 
 def _get_optional_flag(element, name):
@@ -77,6 +77,9 @@ def _iter_segment(stream, specs, position, limits):
     while True:
         try:
             ebml.seek(stream, position)
+            if not stream.read(1):
+                return
+            ebml.seek(stream, position)
             _skip_junk(stream)
             position = stream.tell()
             element = ebml.parse_element_header(stream, specs, limits)
@@ -87,7 +90,8 @@ def _iter_segment(stream, specs, position, limits):
                 yield element.name, position
                 ebml.seek(stream, element.position + element.size)
             position = stream.tell()
-        except ParserError:
+        except ParserError as e:
+            logger.warning("Skipping what follows position %d: %r", position, e)
             return
 
 
@@ -112,12 +116,22 @@ def _load_element(stream, specs, name, position, limits):
     return element
 
 
+def _read_seek_id(data):
+    try:
+        element_id = ebml.read_element_id(data)
+    except ReadError:
+        element_id = None
+    if element_id is None:
+        raise MalformedMKVError(f"Invalid SeekID: {data.getvalue()!r}")
+    return element_id
+
+
 def _read_seekhead(seek_head, specs):
     seeks = []
     for seek in seek_head:
         if seek.name != "Seek":
             continue
-        element_id = ebml.read_element_id(seek["SeekID"].data)
+        element_id = _read_seek_id(seek["SeekID"].data)
         if element_id not in specs:
             logger.warning("Skipping an element that is not in the specs")
             continue
@@ -146,7 +160,7 @@ class MKV:
 
         self._parsed_positions = set()
         self._parsed_names = set()
-        self._tracks_error = None
+        self._errors = {}
         self._limits = ebml.Limits(MAX_ELEMENTS, MAX_DATA_SIZE)
         self._crc_size = MAX_CRC_SIZE
 
@@ -165,11 +179,10 @@ class MKV:
             self._read_position(name, position, segment, stream, specs)
             if "SeekHead" in self._parsed_names:
                 break
-        if "Tracks" in self._parsed_names:
-            return
-        if self._tracks_error:
-            raise MalformedMKVError(f"Damaged Tracks element: {self._tracks_error}")
-        if "SeekHead" not in self._parsed_names:
+        for name, error in self._errors.items():
+            if name not in self._parsed_names:
+                raise MalformedMKVError(f"Damaged {name} element: {error!r}") from error
+        if not self._parsed_names & {"SeekHead", "Tracks"}:
             raise MalformedMKVError("No SeekHead or Tracks found")
 
     def _read_position(self, name, position, segment, stream, specs):
@@ -179,8 +192,7 @@ class MKV:
         if (name, position) in self._parsed_positions:
             logger.warning("Skipping already parsed %s element at position %d", name, position)
             return
-        # These can be repeated: the first valid one counts
-        if name in ("Info", "Tracks", "Chapters") and name in self._parsed_names:
+        if name in RECURRING_ELEMENTS and name in self._parsed_names:
             logger.debug("Skipping repeated %s element at position %d", name, position)
             return
         self._parsed_positions.add((name, position))
@@ -193,10 +205,15 @@ class MKV:
                 seeks = _read_seekhead(element, specs)
             else:
                 self._read_element(element)
-        except (MalformedMKVError, ParserError, KeyError, RecursionError) as e:
-            logger.warning("Skipping damaged %s element at position %d: %r", name, position, e)
+        except (ReadError, LimitError, RecursionError) as e:
+            logger.warning("Skipping unreadable %s element at position %d: %r", name, position, e)
             if name == "Tracks":
-                self._tracks_error = self._tracks_error or repr(e)
+                self._errors.setdefault(name, e)
+            return
+        except (MalformedMKVError, ParserError, KeyError) as e:
+            if name not in RECURRING_ELEMENTS:
+                raise
+            self._errors.setdefault(name, e)
             return
         self._parsed_names.add(name)
         for seek_name, seek_position in seeks:
@@ -257,8 +274,8 @@ class Info:
         duration = element.get("Duration")
         date_utc = element.get("DateUTC")
         timestamp_scale = element.get("TimestampScale")
-        muxing_app = element.get("MuxingApp")
-        writing_app = element.get("WritingApp")
+        muxing_app = element["MuxingApp"].data
+        writing_app = element["WritingApp"].data
         return cls(title, duration, date_utc, timestamp_scale, muxing_app, writing_app)
 
     def __repr__(self):
@@ -316,15 +333,15 @@ class Track:
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
-        type = element.get("TrackType")
-        number = element.get("TrackNumber", 0)
+        type = element["TrackType"].data
+        number = element["TrackNumber"].data
         name = element.get("Name")
         language, language_ietf = _get_languages(element, "Language")
         enabled = bool(element.get("FlagEnabled"))
         default = bool(element.get("FlagDefault"))
         forced = bool(element.get("FlagForced"))
         lacing = bool(element.get("FlagLacing"))
-        codec_id = element.get("CodecID")
+        codec_id = element["CodecID"].data
         codec_name = element.get("CodecName")
         return cls(
             type=type,
@@ -338,14 +355,13 @@ class Track:
             lacing=lacing,
             codec_id=codec_id,
             codec_name=codec_name,
-            uid=element.get("TrackUID"),
+            uid=element["TrackUID"].data,
             hearing_impaired=_get_optional_flag(element, "FlagHearingImpaired"),
             visual_impaired=_get_optional_flag(element, "FlagVisualImpaired"),
             text_descriptions=_get_optional_flag(element, "FlagTextDescriptions"),
             original=_get_optional_flag(element, "FlagOriginal"),
             commentary=_get_optional_flag(element, "FlagCommentary"),
-            # The specification forbids 0
-            default_duration=element.get("DefaultDuration") or None,
+            default_duration=element.get("DefaultDuration"),
         )
 
     def __repr__(self):
@@ -385,8 +401,8 @@ class VideoTrack(Track):
         videotrack = super().fromelement(element)
         if "Video" not in element:
             return videotrack
-        videotrack.width = element["Video"].get("PixelWidth", 0)
-        videotrack.height = element["Video"].get("PixelHeight", 0)
+        videotrack.width = element["Video"]["PixelWidth"].data
+        videotrack.height = element["Video"]["PixelHeight"].data
         videotrack.interlaced = element["Video"].get("FlagInterlaced") == 1
         videotrack.stereo_mode = element["Video"].get("StereoMode")
         videotrack.crop = {
@@ -492,7 +508,7 @@ class SimpleTag:
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
-        name = element.get("TagName")
+        name = element["TagName"].data
         language, language_ietf = _get_languages(element, "TagLanguage")
         default = bool(element.get("TagDefault"))
         string = element.get("TagString")
@@ -534,8 +550,13 @@ class Chapter:
                 "More than 1 (%d) ChapterDisplay element in the ChapterAtom, using the first one", len(chapterdisplays)
             )
         if chapterdisplays:
-            string = chapterdisplays[0].get("ChapString")
-            language, language_ietf = _get_languages(chapterdisplays[0], "ChapLanguage")
+            display = chapterdisplays[0]
+            string = display["ChapString"].data
+            # A ChapterDisplay can have several of each: use the first one
+            first = {e.name: e.data for e in reversed(display.data)}
+            language_ietf = first.get("ChapLanguageBCP47")
+            default = display.defaults["ChapLanguage"] if language_ietf is None else None
+            language = first.get("ChapLanguage", default)
             return cls(start, hidden, enabled, end, string, language, language_ietf)
         return cls(start, hidden, enabled, end)
 

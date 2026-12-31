@@ -1,13 +1,16 @@
 import errno
 import io
 import logging
+import operator
+import re
 from collections import defaultdict
+from collections.abc import Callable
 from functools import cache
 from importlib.resources import files
 from typing import Any, BinaryIO, NamedTuple
 from xml.dom import minidom
 
-from ...exceptions import ParserError, ReadError
+from ...exceptions import LimitError, ParserError, ReadError
 from .readers import (
     read_element_binary,
     read_element_date,
@@ -76,6 +79,16 @@ DEFAULT_READERS = {
 }
 
 
+OPERATORS = {
+    None: operator.eq,
+    "not": operator.ne,
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+}
+
+
 class Spec(NamedTuple):
     type: int
     name: str
@@ -83,6 +96,8 @@ class Spec(NamedTuple):
     default: Any
     # Of the mandatory children, by name
     child_defaults: dict[str, Any]
+    # Comparisons that a value must pass, with their operand
+    conditions: tuple = ()
 
 
 class Limits:
@@ -95,12 +110,12 @@ class Limits:
     def count_element(self) -> None:
         self.elements -= 1
         if self.elements < 0:
-            raise ParserError("Too many elements")
+            raise LimitError("Too many elements")
 
     def count_data(self, size: int) -> None:
         # Not counted then: a damaged size would leave nothing for the other elements
         if size > self.data_size:
-            raise ParserError("Too much data")
+            raise LimitError("Too much data")
         self.data_size -= size
 
 
@@ -180,7 +195,7 @@ def parse(
     max_level: int | None = None,
     limits: Limits | None = None,
 ) -> list:
-    """Read the elements in `size` bytes, or a bit more: the last one is always complete."""
+    """Read the elements in `size` bytes, or up to the end of the stream."""
     ignore_element_types = ignore_element_types if ignore_element_types is not None else []
     ignore_element_names = ignore_element_names if ignore_element_names is not None else []
     start = stream.tell()
@@ -188,6 +203,9 @@ def parse(
     while size is None or stream.tell() - start < size:
         try:
             element = parse_element_header(stream, specs, limits)
+            end = stream.tell() if element is None else element.position + element.size
+            if size is not None and end > start + size:
+                raise ParserError("An element goes past the end of its parent")
             if element is None:
                 continue
             logger.debug("%s %s parsed", element.__class__.__name__, element.name)
@@ -249,11 +267,13 @@ def parse_element_header(stream: BinaryIO, specs: dict[int, Spec], limits: Limit
 
 
 def _read_data(element, stream, specs):
-    default = specs[element.id].default
-    if element.size == 0 and default is not None:
-        element.data = default
-    else:
-        element.data = READERS[element.type](stream, element.size)
+    spec = specs[element.id]
+    if element.size == 0 and spec.default is not None:
+        element.data = spec.default
+        return
+    element.data = READERS[element.type](stream, element.size)
+    if not all(compare(element.data, operand) for compare, operand in spec.conditions):
+        raise ParserError(f"Invalid value for {element.name}: {element.data!r}")
 
 
 def parse_element(
@@ -276,6 +296,22 @@ def parse_element(
     return element
 
 
+def _read_range(text: str, read: Callable) -> tuple:
+    """Read a range of the schema, such as `not 0`, `0-1` or `>= -0x5Ap+0, <= 0x5Ap+0`"""
+    number = r"(-?(?:0x[0-9A-F]+p\+\d+|\d+))"
+    conditions = []
+    for part in text.split(","):
+        match = re.fullmatch(rf"(not|[<>]=?)? *{number}(?:-{number})?", part.strip(), re.IGNORECASE)
+        if match is None:
+            raise ValueError(f"Unknown range: {text}")
+        name, first, last = match.groups()
+        if last is None:
+            conditions.append((OPERATORS[name], read(first)))
+        else:
+            conditions += [(operator.ge, read(first)), (operator.le, read(last))]
+    return tuple(conditions)
+
+
 def read_schema(schema: bytes, webm_only: bool = False) -> dict[int, Spec]:
     specs = {}
     child_defaults = defaultdict(dict)
@@ -291,10 +327,18 @@ def read_schema(schema: bytes, webm_only: bool = False) -> dict[int, Spec]:
             # A missing optional element has no value, even with a default: that one is for an empty element
             if int(element.getAttribute("minOccurs") or 0) > 0:
                 child_defaults[path.rpartition("\\")[0]][name] = default
+        conditions = ()
+        if element.hasAttribute("range"):
+            conditions = _read_range(element.getAttribute("range"), DEFAULT_READERS[element_type])
         # Void and CRC-32 go at any level: their path is like \(1-\)CRC-32
         level = -1 if "(" in path else path.count("\\") - 1
         # Children can come later in the schema: they fill the same dict
-        specs[int(element.getAttribute("id"), 16)] = Spec(element_type, name, level, default, child_defaults[path])
+        # mkvmerge writes a duration of 0 until it finishes: such a file is incomplete, not wrong
+        if name == "Duration":
+            conditions = ((operator.ge, 0.0),)
+        specs[int(element.getAttribute("id"), 16)] = Spec(
+            element_type, name, level, default, child_defaults[path], conditions
+        )
     return specs
 
 
