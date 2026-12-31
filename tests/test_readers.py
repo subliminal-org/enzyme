@@ -45,6 +45,14 @@ def test_read_element_float(size, code):
     assert readers.read_element_float(BytesIO(pack(code, -1.5)), size) == -1.5
 
 
+@pytest.mark.parametrize("data", [b"abc", b"abc\0\0", b"abc\0old", b"abc\0\xe9"])
+@pytest.mark.parametrize("reader", [readers.read_element_string, readers.read_element_unicode])
+def test_read_text_up_to_a_null_byte(reader, data):
+    stream = BytesIO(data + b"next")
+    assert reader(stream, len(data)) == "abc"
+    assert stream.read() == b"next"
+
+
 def test_read_empty_element():
     assert readers.read_element_float(BytesIO(), 0) == 0
     assert readers.read_element_date(BytesIO(), 0) == datetime(2001, 1, 1)

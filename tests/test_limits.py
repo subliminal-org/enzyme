@@ -79,6 +79,12 @@ def test_ignored_data_is_not_read(data):
     assert len(mkv.video_tracks) == 1
 
 
+def test_large_codec_private():
+    subtitle = encode("TrackEntry", encode("TrackType", b"\x11"), encode("CodecPrivate", bytes(10_000)))
+    mkv = MKV(Stream(encode("Segment", encode("Tracks", subtitle, VIDEO))))
+    assert (len(mkv.video_tracks), len(mkv.subtitle_tracks)) == (1, 1)
+
+
 def test_wrong_position_does_not_read_the_data():
     start = len(encode("SeekHead", seek("Info", 0), seek("Tracks", 0)))
     seek_head = encode("SeekHead", seek("Info", start), seek("Tracks", start + len(LARGE_VOID)))
