@@ -1,4 +1,4 @@
-__all__ = ["read_language"]
+__all__ = ["is_macintosh_language", "read_language"]
 
 # The Macintosh language codes of the QuickTime File Format, in ISO 639-2/T: from 0, then from 128
 LANGUAGES = """
@@ -11,8 +11,12 @@ MORE_LANGUAGES = "cym eus cat lat que grn aym tat uig dzo jav"
 MACINTOSH_LANGUAGES = dict(enumerate(LANGUAGES.split())) | dict(enumerate(MORE_LANGUAGES.split(), 128))
 
 
+def is_macintosh_language(code: int) -> bool:
+    return code < 0x400 or code == 0x7FFF
+
+
 def read_language(code: int) -> str:
-    if code < 0x400:
+    if is_macintosh_language(code):
         return MACINTOSH_LANGUAGES.get(code, "und")
     letters = [(code >> shift & 0x1F) + 0x60 for shift in (10, 5, 0)]
     language = bytes(letters).decode("ascii", "replace")

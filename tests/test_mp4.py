@@ -1,4 +1,6 @@
 import io
+import time
+import zlib
 from datetime import datetime, timedelta
 from pathlib import Path
 from struct import pack
@@ -22,9 +24,9 @@ def full(type, *content, version=0, flags=0):
     return box(type, pack(">L", version << 24 | flags), *content)
 
 
-def header(type, *extra, created=0, timescale=1000, duration=0, version=0):
+def header(type, *extra, created=0, modified=0, timescale=1000, duration=0, version=0):
     format = ">QQLQ" if version else ">LLLL"
-    return full(type, pack(format, created, 0, timescale, duration), *extra, version=version)
+    return full(type, pack(format, created, modified, timescale, duration), *extra, version=version)
 
 
 def video_entry(type="avc1", *boxes, size=(64, 48), compressor=b""):
@@ -44,14 +46,22 @@ def esds(config, object_type=0x40, flags=0):
     return full("esds", b"\3" + bytes([len(stream)]) + stream)
 
 
-def track(handler, entry, *boxes, number=1, flags=1, language=b"\x55\xc4", media=(), tables=(), stsd=0, size=(0, 0)):
+def tkhd(number=1, flags=1, size=(0, 0), group=0, version=0, matrix=(65536, 0, 0, 0, 65536, 0, 0, 0, 2**30)):
+    format = ">QQL4x8x8x2xh4x9lLL" if version else ">LLL4x4x8x2xh4x9lLL"
+    values = pack(format, 0, 0, number, group, *matrix, *(n << 16 for n in size))
+    return full("tkhd", values, flags=flags, version=version)
+
+
+def track(
+    handler, entry, *boxes, number=1, language=b"\x55\xc4", media=(), tables=(), stsd=0, version=0, name=b"\0", **kwargs
+):
     return box(
         "trak",
-        full("tkhd", pack(">LLL", 0, 0, number), bytes(60), pack(">LL", *(n << 16 for n in size)), flags=flags),
+        tkhd(number, version=version, **kwargs),
         box(
             "mdia",
-            header("mdhd", language, bytes(2)),
-            full("hdlr", bytes(4), handler.encode(), bytes(12)),
+            header("mdhd", language, bytes(2), version=version),
+            full("hdlr", bytes(4), handler.encode(), bytes(12), name),
             *media,
             box("minf", box("stbl", full("stsd", pack(">L", 1), entry, version=stsd), *tables)),
         ),
@@ -60,7 +70,11 @@ def track(handler, entry, *boxes, number=1, flags=1, language=b"\x55\xc4", media
 
 
 def load(*boxes, mvhd=None, after=()):
-    return MP4(io.BytesIO(b"".join((box("ftyp"), box("moov", mvhd or header("mvhd"), *boxes), *after))))
+    return MP4(
+        io.BytesIO(
+            b"".join((box("ftyp", b"mp42\0\0\0\0isommp42"), box("moov", mvhd or header("mvhd"), *boxes), *after))
+        )
+    )
 
 
 def load_audio(entry, **kwargs):
@@ -76,6 +90,7 @@ def read_sample(name):
         return enzyme.parse(f)
 
 
+CHAPTERS_TEXT = b"\0\3One".ljust(32) + b"\0\3Two\0\5Three"
 CHAPTERS = [("Début", 0, 1), ("Fin 日本", 1, 2.5), ("Three", 2.5, 4)]
 
 
@@ -84,12 +99,13 @@ def test_tracks():
     assert isinstance(mp4, MP4)
     assert mp4.info.title == "Un Été"
     assert mp4.info.duration == timedelta(seconds=4)
-    assert mp4.info.date_utc == datetime(2020, 2, 29, 12, 34, 56)
-    assert mp4.info.writing_app.startswith("Lavf")
+    assert mp4.info.creation_time == datetime(2020, 2, 29, 12, 34, 56)
+    assert mp4.info.software.startswith("Lavf")
     video = mp4.video_tracks[0]
     assert (video.number, video.codec_id, video.width, video.height) == (1, "avc1", 64, 48)
-    assert (video.display_width, video.display_height, video.interlaced) == (64, 48, False)
-    assert video.codec_name.endswith("libx264")
+    assert (video.track_width, video.track_height, video.interlaced) == (64, 48, None)
+    assert video.compressor_name.endswith("libx264")
+    assert (mp4.major_brand, mp4.compatible_brands) == ("isom", ["isom", "iso2", "avc1", "mp41"])
     assert [
         (t.codec_id, t.channels, t.sampling_frequency, t.bit_depth, t.language, t.name, t.default)
         for t in mp4.audio_tracks
@@ -112,7 +128,10 @@ def test_chapters(name):
 def test_quicktime():
     mov = read_sample("quicktime.mov")
     assert (mov.info.title, mov.info.duration) == ("Un Été", timedelta(seconds=4))
-    assert (mov.video_tracks[0].display_width, mov.video_tracks[0].display_height) == (85, 48)
+    video = mov.video_tracks[0]
+    assert (video.track_width, video.track_height, video.handler_name) == (64, 48, "VideoHandler")
+    assert (video.pixel_aspect_ratio.h_spacing, video.pixel_aspect_ratio.v_spacing) == (4, 3)
+    assert (mov.major_brand, mov.compatible_brands) == ("qt  ", ["qt  "])
     audio = mov.audio_tracks[0]
     assert (audio.codec_id, audio.bit_depth, audio.language) == ("in24", 24, "fra")
     assert mov.subtitle_tracks == []
@@ -124,8 +143,8 @@ def test_fragmented():
 
 def test_to_dict_is_a_copy():
     mp4 = read_sample("tracks.mp4")
-    mp4.to_dict()["video_tracks"][0]["width"] = 1
-    assert mp4.video_tracks[0].width == 64
+    mp4.to_dict()["video_tracks"][0]["pixel_aspect_ratio"]["h_spacing"] = 2
+    assert mp4.video_tracks[0].pixel_aspect_ratio.h_spacing == 1
     assert mp4.to_dict()["info"]["title"] == "Un Été"
     assert "VideoTrack [1, 64x48" in repr(mp4)
 
@@ -140,7 +159,7 @@ def test_to_dict_is_a_copy():
     ],
 )
 def test_date(created, expected):
-    assert load(mvhd=header("mvhd", created=created, version=1)).info.date_utc == expected
+    assert load(mvhd=header("mvhd", created=created, version=1)).info.creation_time == expected
 
 
 @pytest.mark.parametrize(
@@ -229,21 +248,59 @@ def test_video():
     fiel = box("fiel", b"\2\1")
     entry = video_entry("avc1", clap, fiel, box("pasp", pack(">LL", 4, 3)), size=(1920, 1088), compressor=b"AVC Coding")
     video = load(track("vide", entry)).video_tracks[0]
-    assert video.crop == {"left": 0, "right": 480, "top": 0, "bottom": 8}
-    assert (video.display_width, video.display_height) == (2560, 1088)
-    assert (video.interlaced, video.codec_name) == (True, "AVC Coding")
+    assert vars(video.clean_aperture) == {"width": 1440, "height": 1080, "horiz_off": -240, "vert_off": -4}
+    assert vars(video.pixel_aspect_ratio) == {"h_spacing": 4, "v_spacing": 3}
+    assert (video.interlaced, video.compressor_name) == (True, "AVC Coding")
 
 
-def test_display_size():
-    video = load(track("vide", video_entry(size=(720, 576)), size=(1024, 576))).video_tracks[0]
-    assert (video.width, video.display_width, video.display_height) == (720, 1024, 576)
-    assert load(track("vide", video_entry("avc1", box("pasp", bytes(8))))).video_tracks[0].display_width is None
+@pytest.mark.parametrize("version", [0, 1])
+def test_track_header(version):
+    matrix = (0, 65536, 0, -65536, 0, 0, 1080 << 16, 0, 2**30)
+    kwargs = {"size": (1024, 576), "matrix": matrix, "group": 2, "flags": 2, "language": b"\x15\xc7"}
+    video = load(track("vide", video_entry(size=(720, 576)), number=7, version=version, **kwargs)).video_tracks[0]
+    assert (video.number, video.alternate_group, video.language) == (7, 2, "eng")
+    assert (video.enabled, video.default, video.in_movie) == (False, False, True)
+    assert (video.width, video.track_width, video.track_height) == (720, 1024, 576)
+    assert video.matrix == (0, 1, 0, -1, 0, 0, 1080, 0, 1)
+
+
+@pytest.mark.parametrize(("fiel", "expected"), [(b"\1\0", False), (b"\2\1", True), (b"\0\0", None)])
+def test_interlaced(fiel, expected):
+    assert load(track("vide", video_entry("avc1", box("fiel", fiel)))).video_tracks[0].interlaced is expected
+
+
+def test_color_table():
+    entry = bytearray(video_entry("raw ", pack(">LHH", 0, 0x8000, 1), bytes(16), box("fiel", b"\2\1")))
+    entry[82:86] = pack(">HH", 8, 0)
+    assert load(track("vide", bytes(entry))).video_tracks[0].interlaced is True
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"), [(b"Main video\0", "Main video"), (b"\0", None), (b"", None), ("Vidéo".encode(), "Vidéo")]
+)
+def test_handler_name(name, expected):
+    assert load(track("vide", video_entry(), name=name)).video_tracks[0].handler_name == expected
+
+
+def test_track_name():
+    trak = track("vide", video_entry(), box("udta", full("tnam", b"\x15\xc7Main\0")))
+    assert load(trak).video_tracks[0].name == "Main"
+
+
+def test_brands():
+    mp4 = load()
+    assert (mp4.major_brand, mp4.compatible_brands) == ("mp42", ["isom", "mp42"])
+    mov = MP4(io.BytesIO(box("ftyp", b"qt  \0\0\0\0qt  ", bytes(12)) + box("moov")))
+    assert (mov.major_brand, mov.compatible_brands) == ("qt  ", ["qt  "])
+    assert MP4(io.BytesIO(box("moov"))).major_brand is None
 
 
 @pytest.mark.parametrize(
     ("entry", "expected"),
     [
-        (audio_entry("encv", box("sinf", box("frma", b"hvc1"))), "hvc1"),
+        (audio_entry("enca", box("sinf", box("frma", b"ac-3"))), "ac-3"),
+        (audio_entry("resa", box("rinf", box("frma", b"ac-3"))), "ac-3"),
+        (audio_entry("mp4a", esds(b"\x11\x90", 0x67)), "mp4a.67"),
         (audio_entry("mp4a", esds(b"\x11\x90")), "mp4a.40.2"),
         (audio_entry("mp4a", esds(b"\x11\x90", flags=0xE0)), "mp4a.40.2"),
         (audio_entry("mp4a", esds(b"\xf9\x46", 0x40)), "mp4a.40.42"),
@@ -255,6 +312,14 @@ def test_display_size():
 )
 def test_codec_id(entry, expected):
     assert load_audio(entry).codec_id == expected
+
+
+def test_encryption():
+    sinf = box("sinf", box("frma", b"avc1"), full("schm", b"cenc", bytes(4)))
+    video = load(track("vide", video_entry("encv", sinf))).video_tracks[0]
+    assert (video.codec_id, video.sample_entry_type, video.scheme_type) == ("avc1", "encv", "cenc")
+    video = load(track("vide", video_entry())).video_tracks[0]
+    assert (video.codec_id, video.sample_entry_type, video.scheme_type) == ("avc1", "avc1", None)
 
 
 @pytest.mark.parametrize(
@@ -274,11 +339,16 @@ def test_codec_id(entry, expected):
             (44100, 6, None, None),
             id="AAC 5.1, listed",
         ),
+        pytest.param("mp4a", esds(bytes.fromhex("11e8")), (48000, 24, None, None), id="AAC 22.2"),
+        pytest.param("mp4a", esds(bytes.fromhex("1208"), 0x67), (44100, 1, None, None), id="MPEG-2 AAC"),
         pytest.param("mp4a", esds(b"\x11"), (48000, 2, None, None), id="AAC, damaged"),
         pytest.param("mp4a", esds(b"", 0x6B), (48000, 2, None, None), id="MP3"),
         pytest.param("ac-3", box("dac3", bytes.fromhex("103dc0")), (48000, 6, None, None), id="AC-3 5.1"),
         pytest.param("ac-3", box("dac3", bytes.fromhex("501140")), (44100, 2, None, None), id="AC-3"),
         pytest.param("ec-3", box("dec3", bytes.fromhex("0c00200f00")), (48000, 6, None, None), id="E-AC-3 5.1"),
+        pytest.param("ec-3", box("dec3", bytes.fromhex("0c00200f0202")), (48000, 8, None, None), id="E-AC-3 7.1"),
+        pytest.param("ec-3", box("dec3", bytes.fromhex("0c00200f0300")), (48000, 7, None, None), id="E-AC-3 6.1"),
+        pytest.param("dtsh", box("ddts", pack(">L", 96000), bytes(16)), (96000, 2, None, None), id="DTS-HD"),
         pytest.param(
             "alac",
             full("alac", pack(">LBBBBBBHLLL", 4096, 0, 24, 40, 10, 14, 6, 255, 0, 0, 96000)),
@@ -291,16 +361,64 @@ def test_codec_id(entry, expected):
         pytest.param("samr", b"", (48000, 1, None, None), id="AMR"),
         pytest.param("sowt", b"", (48000, 2, 16, None), id="PCM"),
         pytest.param("ipcm", full("pcmC", b"\1\x18"), (48000, 2, 24, None), id="ISO PCM"),
+        pytest.param("in32", b"", (48000, 2, 32, None), id="PCM, 32 bits"),
+        pytest.param("fl32", b"", (48000, 2, 32, None), id="PCM, float"),
+        pytest.param("fl64", b"", (48000, 2, 64, None), id="PCM, double"),
     ],
 )
 def test_audio(type, extension, expected):
     audio = load_audio(audio_entry(type, extension))
-    assert (audio.sampling_frequency, audio.channels, audio.bit_depth, audio.output_sampling_frequency) == expected
+    assert (audio.sampling_frequency, audio.channels, audio.bit_depth, audio.extension_sampling_frequency) == expected
+
+
+@pytest.mark.parametrize(
+    ("configuration", "channels"),
+    [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 8), (11, 7), (12, 8), (13, 24), (14, 8)],
+)
+def test_aac_channels(configuration, channels):
+    config = (2 << 11 | 3 << 7 | configuration << 3).to_bytes(2)
+    assert load_audio(audio_entry("mp4a", esds(config), channels=0)).channels == channels
+
+
+@pytest.mark.parametrize(
+    ("index", "frequency"),
+    list(enumerate((96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350))),
+)
+def test_aac_frequencies(index, frequency):
+    config = (2 << 11 | index << 7 | 2 << 3).to_bytes(2)
+    assert load_audio(audio_entry("mp4a", esds(config), frequency=1)).sampling_frequency == frequency
+
+
+@pytest.mark.parametrize(("acmod", "channels"), list(enumerate((2, 1, 2, 3, 3, 4, 4, 5))))
+def test_ac3_channels(acmod, channels):
+    dac3 = box("dac3", (8 << 17 | acmod << 11).to_bytes(3))
+    assert load_audio(audio_entry("ac-3", dac3, channels=0)).channels == channels
+
+
+@pytest.mark.parametrize(
+    ("format_info", "channels"),
+    [
+        pytest.param(1 << 15, 2, id="stereo"),
+        pytest.param(0b01111 << 15, 6, id="5.1"),
+        pytest.param(0b01111 << 15 | 0b0000001001111, 8, id="7.1"),
+    ],
+)
+def test_truehd(format_info, channels):
+    entry = bytearray(audio_entry("mlpa", box("dmlp", pack(">L", format_info), bytes(6))))
+    entry[32:36] = pack(">L", 192000)
+    audio = load_audio(bytes(entry))
+    assert (audio.sampling_frequency, audio.channels) == (192000, channels)
+
+
+def test_no_sampling_frequency():
+    assert load_audio(audio_entry("ipcm", frequency=0)).sampling_frequency is None
 
 
 def test_audio_entry_versions():
     wave = box("wave", box("frma", b"mp4a"), esds(bytes.fromhex("11b0")), bytes(8))
     assert load_audio(audio_entry("mp4a", wave, version=1, extra=bytes(16))).channels == 6
+    wave = box("wave", b"\0\0\0\1raw data")
+    assert load_audio(audio_entry("alac", wave, box("chan"), version=1, extra=bytes(16))).channels == 2
     extra = pack(">LdL4xL", 72, 96000, 8, 24) + bytes(12)
     audio = load_audio(audio_entry("lpcm", version=2, channels=3, frequency=1, extra=extra))
     assert (audio.sampling_frequency, audio.channels, audio.bit_depth) == (96000, 8, 24)
@@ -338,7 +456,13 @@ HANDLER = full("hdlr", bytes(20))
             [box("udta", full("meta", HANDLER, box("ilst", item(b"\xa9nam", b"jpeg", 13))))], None, id="picture"
         ),
         pytest.param([box("udta", full("meta", HANDLER))], None, id="no ilst"),
+        pytest.param([box("udta", full("titl", b"\x15\xc7Movie\0"))], "Movie", id="3GPP"),
+        pytest.param([box("udta", box("\xa9nam", pack(">HH", 0, 0)))], None, id="empty"),
         pytest.param([box("udta", b"\0\0\0\1damaged!")], None, id="damaged"),
+        pytest.param(
+            [box("udta", box("\xa9nam", pack(">HH", 1, 0), b"Q"), b"\0\0\0\1damaged!")], "Q", id="damaged after"
+        ),
+        pytest.param([box("udta", box("meta", box("free"), HANDLER, box("ilst", item(b"\xa9nam", b"Q"))))], "Q"),
         pytest.param([box("udta", bytes(8))], None, id="end of the list"),
         pytest.param(
             [
@@ -366,7 +490,20 @@ def test_chapter_list():
             ("One", 0, None),
             ("Two", 1.5, None),
         ]
-    assert load(box("udta", full("chpl", b"\2", chapters[:-1]))).chapters == []
+    assert [c.string for c in load(box("udta", full("chpl", b"\2", chapters[:-1]))).chapters] == ["One"]
+
+
+def load_chapters(text, tables, *boxes, language=b"\x15\xc7", timescale=1000, before=b""):
+    moov = box(
+        "moov",
+        header("mvhd", timescale=timescale),
+        track("vide", video_entry(), reference("chap", 2, 3)),
+        track("text", box("text"), *boxes, number=2, tables=tables, language=language),
+        track("vide", video_entry("jpeg"), number=3),
+    )
+    stream = io.BytesIO(before + box("mdat", text) + moov)
+    stream.seek(len(before))
+    return MP4(stream)
 
 
 def chapter_tables(stsz=None, stts=None, stco="stco", positions=(8, 40)):
@@ -386,23 +523,81 @@ def chapter_tables(stsz=None, stts=None, stco="stco", positions=(8, 40)):
         (chapter_tables(stsz=pack(">LL", 5, 2)), [("One", 0, 1), ("Two", 1, 1.5)]),
         (chapter_tables(stsz=pack(">LL", 5, 2**32 - 1)), []),
         (chapter_tables(stts=pack(">LLL", 1, 2**32 - 1, 2**32 - 1)), None),
-        (chapter_tables(positions=(8, 2**32 - 1)), []),
+        (chapter_tables(positions=(8, 2**32 - 1)), [("One", 0, 1)]),
+        (chapter_tables(stsz=pack(">LLLLL", 0, 3, 0, 5, 7)), [("", 0, 1), ("Two", 1, 1.5), ("Three", 1.5, 2)]),
+        (chapter_tables(stts=pack(">LLLLL", 2, 1, 1000, 2, 0)), [("One", 0, 1), ("Two", 1, 1), ("Three", 1, 1)]),
         ([], []),
     ],
 )
 def test_chapter_track(tables, expected):
-    text = b"\0\3One".ljust(32) + b"\0\3Two\0\5Three"
-    moov = box(
-        "moov",
-        header("mvhd"),
-        track("vide", video_entry(), reference("chap", 2, 3)),
-        track("text", box("text"), number=2, tables=tables),
-        track("vide", video_entry("jpeg"), number=3),
-    )
-    mp4 = MP4(io.BytesIO(box("mdat", text) + moov))
+    mp4 = load_chapters(CHAPTERS_TEXT, tables)
     assert (len(mp4.video_tracks), mp4.subtitle_tracks) == (1, [])
     if expected is not None:
         assert [(c.string, c.start.total_seconds(), c.end.total_seconds()) for c in mp4.chapters] == expected
+        assert {c.language for c in mp4.chapters} <= {"eng"}
+
+
+@pytest.mark.parametrize(
+    ("edits", "expected"),
+    [
+        pytest.param([(500, -1), (2000, 0)], [("One", 5, 6), ("Two", 6, 6.5), ("Three", 6.5, 7)], id="later"),
+        pytest.param([(2000, 1250)], [("Two", 0, 0.25), ("Three", 0.25, 0.75)], id="cut"),
+        pytest.param([(500, -1)], [("One", 5, 6), ("Two", 6, 6.5), ("Three", 6.5, 7)], id="empty edit only"),
+        pytest.param([], [("One", 0, 1), ("Two", 1, 1.5), ("Three", 1.5, 2)], id="no edit"),
+    ],
+)
+@pytest.mark.parametrize("version", [0, 1])
+def test_chapter_edits(version, edits, expected):
+    values = b"".join(pack(">Qql" if version else ">Lll", *edit, 65536) for edit in edits)
+    edts = box("edts", full("elst", pack(">L", len(edits)), values, version=version))
+    chapters = load_chapters(CHAPTERS_TEXT, chapter_tables(), edts, timescale=100).chapters
+    assert [(c.string, c.start.total_seconds(), c.end.total_seconds()) for c in chapters] == expected
+
+
+def test_chapters_past_the_start_of_the_stream():
+    assert len(load_chapters(CHAPTERS_TEXT, chapter_tables(), before=b"skipped").chapters) == 3
+
+
+def test_macintosh_chapters():
+    text = b"\0\3" + "Été".encode("mac-roman")
+    assert load_chapters(text, chapter_tables(), language=b"\0\1").chapters[0].string == "Été"
+    assert load_chapters(text, chapter_tables(), language=b"\0\1").chapters[0].language == "fra"
+
+
+def test_chapters_too_large(caplog):
+    count = 1000
+    tables = [
+        full("stts", pack(">LLL", 1, count, 1000)),
+        full("stsc", pack(">LLLL", 1, 1, 1, 1)),
+        full("stsz", pack(">LL", 65537, count)),
+        full("stco", pack(">L", count) + pack(">L", 8) * count),
+    ]
+    assert len(load_chapters(b"\xff\xff" + b"a" * 65535, tables).chapters) == 16
+    assert "Chapters too large" in caplog.text
+
+
+def test_chapter_list_when_the_track_is_damaged():
+    chpl = box("udta", full("chpl", b"\1", pack(">QB", 0, 3), b"One"))
+    mp4 = load(track("vide", video_entry(), reference("chap", 2)), track("text", box("text"), number=2), chpl)
+    assert [c.string for c in mp4.chapters] == ["One"]
+
+
+def compressed(moov, algorithm=b"zlib"):
+    return box("moov", box("cmov", box("dcom", algorithm), box("cmvd", pack(">L", len(moov)), zlib.compress(moov))))
+
+
+def test_compressed_moov():
+    moov = box("moov", header("mvhd", duration=1000), track("vide", video_entry()))
+    mov = MP4(io.BytesIO(compressed(moov)))
+    assert (len(mov.video_tracks), mov.info.duration) == (1, timedelta(seconds=1))
+
+
+def test_descriptors_are_read_once():
+    data = b"\6\0" * 500_000
+    entry = audio_entry("mp4a", full("esds", data), channels=1)
+    start = time.perf_counter()
+    assert load_audio(entry).channels == 1
+    assert time.perf_counter() - start < 5
 
 
 def test_box_sizes():
@@ -421,7 +616,10 @@ def test_box_sizes():
         pytest.param(pack(">L4s", 7, b"ftyp"), id="size too small"),
         pytest.param(pack(">L4sQ", 1, b"mdat", 2**64 - 1), id="size too large"),
         pytest.param(box("moov", header("mvhd"), box("trak")), id="empty track"),
-        pytest.param(box("moov", track("vide", video_entry()))[:-1], id="truncated"),
+        pytest.param(box("moov", track("vide", video_entry()))[:-60], id="truncated"),
+        pytest.param(compressed(b"no box"), id="no compressed moov"),
+        pytest.param(compressed(box("moov"), b"lzma"), id="unknown compression"),
+        pytest.param(box("moov", box("cmov", box("dcom", b"zlib"), box("cmvd", b"damaged!"))), id="damaged cmvd"),
         pytest.param(box("moov", track("vide", box("avc1"))), id="sample entry too short"),
         pytest.param(box("moov", track("vide", b"")), id="no sample entry"),
     ],
@@ -442,6 +640,42 @@ def test_damaged_parts_are_skipped(caplog):
     assert mp4.info is None
     assert (mp4.audio_tracks[0].channels, mp4.audio_tracks[0].name) == (2, None)
     assert "Skipping damaged mvhd" in caplog.text
+
+
+@pytest.mark.parametrize("type", ["pasp", "clap", "fiel", "sinf"])
+def test_damaged_video_boxes_are_skipped(caplog, type):
+    content = b"\0\0\0\1damaged!" if type == "sinf" else b""
+    assert load(track("vide", video_entry("avc1", box(type, content)))).video_tracks[0].width == 64
+    assert "Skipping damaged data" in caplog.text
+
+
+@pytest.mark.parametrize("type", ["srat", "pcmC"])
+def test_damaged_audio_boxes_are_skipped(caplog, type):
+    assert load_audio(audio_entry("ipcm", box(type))).channels == 2
+    assert "Skipping damaged data" in caplog.text
+
+
+def test_damaged_language_is_skipped():
+    assert load(track("vide", video_entry(), media=[box("elng")])).video_tracks[0].language_ietf is None
+
+
+def test_clean_aperture_with_a_zero_denominator():
+    clap = box("clap", pack(">LLLLlLlL", 1440, 0, 1080, 1, 0, 1, 0, 1))
+    assert load(track("vide", video_entry("avc1", clap))).video_tracks[0].clean_aperture is None
+
+
+def test_damaged_fragments_keep_the_info():
+    title = box("udta", box("\xa9nam", pack(">HH", 1, 0), b"Q"))
+    mvhd = header("mvhd", duration=1500)
+    info = load(track("vide", video_entry()), title, box("mvex", full("mehd")), mvhd=mvhd).info
+    assert (info.title, info.duration) == ("Q", timedelta(seconds=1.5))
+
+
+def test_truncated_last_box():
+    data = box("ftyp") + box(
+        "moov", track("vide", video_entry()), box("udta", box("\xa9nam", pack(">HH", 9, 0), b"Q" * 9))
+    )
+    assert len(MP4(io.BytesIO(data[:-4])).video_tracks) == 1
 
 
 def test_detection():

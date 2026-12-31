@@ -7,7 +7,10 @@ from .mp4 import MP4
 __all__ = ["parse"]
 
 # Old QuickTime files have no `ftyp`: they start with any of the others
-MP4_BOXES = (b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot", b"styp")
+MP4_BOXES = (
+    *(b"ftyp", b"styp", b"moov", b"mdat", b"free", b"skip", b"wide", b"pnot"),
+    *(b"uuid", b"udta", b"meta", b"junk", b"prfl", b"PICT"),
+)
 
 
 def parse(stream: BinaryIO) -> MKV | MP4:

@@ -46,7 +46,7 @@ pip install enzyme
 ['eng', 'hun', 'ger', 'fre', 'spa', 'ita', 'jpn', 'und']
 ```
 
-A track without a language is in English: values missing from the file are the defaults of the Matroska specification.
+A Matroska track without a language is in English: values missing from the file are the defaults of the specification.
 
 Newer files also have an IETF language tag, such as `pt-BR`, in `track.language_ietf`. It is `None` when the file has
 none, and more precise than `language` otherwise. Chapters and tags have one too.
@@ -62,7 +62,7 @@ none, and more precise than `language` otherwise. Chapters and tags have one too
 
 ### 🍎 MP4
 
-`MP4` has the same attributes as `MKV`, except `tags`:
+`MP4` and `MKV` have the same names for what both formats have:
 
 ```python
 >>> with open('tracks.mp4', 'rb') as f:
@@ -75,8 +75,18 @@ none, and more precise than `language` otherwise. Chapters and tags have one too
 ['Début', 'Fin 日本', 'Three']
 ```
 
+The rest has the names of the MP4 specification:
+
+```python
+>>> mp4.major_brand
+'isom'
+>>> video = mp4.video_tracks[0]
+>>> video.handler_type, video.alternate_group, video.pixel_aspect_ratio
+('vide', 0, PixelAspectRatio(h_spacing=1, v_spacing=1))
+```
+
 The values are those of the file, so they differ between formats: French is `fra` in an MP4 file and `fre` in a Matroska
-file, and codecs have other names. What MP4 files don't have, such as `lacing`, is `None`.
+file, and codecs have other names.
 
 ### 🧬 EBML
 

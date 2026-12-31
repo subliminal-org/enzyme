@@ -10,19 +10,23 @@ __all__ = ["read_fragments_duration"]
 logger = logging.getLogger(__name__)
 
 
-def read_fragments_duration(moov: Box, fragments: Iterable[Box]) -> float:
-    """Return the time between the first and the last sample of the longest track, in seconds"""
+def read_fragments_duration(moov: Box, boxes: Iterable[Box]) -> float:
+    """Return the time between the first and the last sample of the longest track, in seconds.
+
+    `boxes` has the `moof` boxes.
+    """
     tracks = {}
     for trak in moov.children():
         if trak.type == "trak":
-            _, timescale, duration = read_header(trak.get("mdia", "mdhd"))
-            tracks[read_track_header(trak.get("tkhd"))[1]] = _FragmentedTrack(timescale, duration)
+            mdhd = read_header(trak.get("mdia", "mdhd"))
+            track_id = read_track_header(trak.get("tkhd")).track_id
+            tracks[track_id] = _FragmentedTrack(mdhd.timescale, mdhd.duration)
     for box in moov.get("mvex").children():
-        number, sample_duration = box.unpack(">L4xL", 4) if box.type == "trex" else (None, 0)
-        if number in tracks:
-            tracks[number].sample_duration = sample_duration
+        track_id, sample_duration = box.unpack(">L4xL", 4) if box.type == "trex" else (None, 0)
+        if track_id in tracks:
+            tracks[track_id].sample_duration = sample_duration
     try:
-        for moof in fragments:
+        for moof in boxes:
             for traf in moof.children() if moof.type == "moof" else ():
                 if traf.type == "traf" and (track := tracks.get(traf.get("tfhd").unpack(">L", 4)[0])):
                     track.read_fragment(traf)

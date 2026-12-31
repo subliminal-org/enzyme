@@ -70,9 +70,9 @@ def _parse(stream, position, end, top_level=False):
         elif size == 1:
             size = unpack(">Q", read(stream, 8))[0]
             header_size = 16
-        if size < header_size or (position + size > end and not top_level):
+        if size < header_size:
             raise ReadError(f"Invalid size of {type!r}: {size}")
-        # Of a truncated file, only the last box is incomplete
+        # The last boxes of a truncated file are incomplete
         size = min(size, end - position)
         yield Box(stream, type.decode("latin-1"), position + header_size, size - header_size)
         position += size

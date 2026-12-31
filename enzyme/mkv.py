@@ -5,6 +5,7 @@ from typing import BinaryIO
 
 from .exceptions import MalformedMKVError, ParserError, ReadError
 from .parsers import ebml
+from .utils import to_dict
 
 __all__ = [
     "AUDIO_TRACK",
@@ -102,16 +103,6 @@ def _read_seekhead(seek_head, specs):
     return seeks
 
 
-def _to_dict(value):
-    if isinstance(value, list):
-        return [_to_dict(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _to_dict(v) for k, v in value.items()}
-    if isinstance(value, (Info, Track, Chapter, Tag, Targets, SimpleTag)):
-        return _to_dict(vars(value))
-    return value
-
-
 class MKV:
     def __init__(self, stream: BinaryIO):
         self.info = None
@@ -194,7 +185,7 @@ class MKV:
 
     def to_dict(self):
         names = ("info", "video_tracks", "audio_tracks", "subtitle_tracks", "chapters", "tags")
-        return {name: _to_dict(getattr(self, name)) for name in names}
+        return {name: to_dict(getattr(self, name)) for name in names}
 
     def __repr__(self):
         return (
