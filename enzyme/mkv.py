@@ -122,6 +122,8 @@ class MKV:
         self.tags = []
 
         self._parsed_positions = set()
+        self._parsed_names = set()
+        self._tracks_error = None
 
         try:
             logger.info("Reading Segment element")
@@ -135,19 +137,27 @@ class MKV:
 
     def _read_segment(self, segment, stream, specs):
         for name, position in _iter_segment(stream, specs, segment.position):
-            if self._read_position(name, position, segment, stream, specs) and name == "SeekHead":
-                return
-        if not any(name == "Tracks" for name, _ in self._parsed_positions):
+            self._read_position(name, position, segment, stream, specs)
+            if "SeekHead" in self._parsed_names:
+                break
+        if "Tracks" in self._parsed_names:
+            return
+        if self._tracks_error:
+            raise MalformedMKVError(f"Damaged Tracks element: {self._tracks_error}")
+        if "SeekHead" not in self._parsed_names:
             raise MalformedMKVError("No SeekHead or Tracks found")
 
     def _read_position(self, name, position, segment, stream, specs):
-        """Return whether the element was read."""
         if name not in ("SeekHead", "Info", "Tracks", "Chapters", "Tags"):
             logger.debug("Element %s ignored", name)
-            return False
+            return
         if (name, position) in self._parsed_positions:
             logger.warning("Skipping already parsed %s element at position %d", name, position)
-            return False
+            return
+        # These can be repeated: the first valid one counts
+        if name in ("Info", "Tracks", "Chapters") and name in self._parsed_names:
+            logger.debug("Skipping repeated %s element at position %d", name, position)
+            return
         self._parsed_positions.add((name, position))
         logger.info("Processing element %s at position %d", name, position)
         seeks = []
@@ -158,29 +168,27 @@ class MKV:
             else:
                 self._read_element(element)
         except (MalformedMKVError, ParserError, KeyError, RecursionError) as e:
-            if name == "Tracks":
-                raise
             logger.warning("Skipping damaged %s element at position %d: %r", name, position, e)
-            return False
-        # Not in the try block: damaged tracks in this SeekHead are an error
+            if name == "Tracks":
+                self._tracks_error = self._tracks_error or repr(e)
+            return
+        self._parsed_names.add(name)
         for seek_name, seek_position in seeks:
             self._read_position(seek_name, segment.position + seek_position, segment, stream, specs)
-        return True
 
     def _read_element(self, element):
         if element.name == "Info":
             self.info = Info.fromelement(element)
         elif element.name == "Tracks":
             tracks = [t for t in element if t.name == "TrackEntry"]
-            self.video_tracks.extend([VideoTrack.fromelement(t) for t in tracks if t["TrackType"].data == VIDEO_TRACK])
-            self.audio_tracks.extend([AudioTrack.fromelement(t) for t in tracks if t["TrackType"].data == AUDIO_TRACK])
-            self.subtitle_tracks.extend(
-                [SubtitleTrack.fromelement(t) for t in tracks if t["TrackType"].data == SUBTITLE_TRACK]
+            self.video_tracks, self.audio_tracks, self.subtitle_tracks = (
+                [cls.fromelement(t) for t in tracks if t["TrackType"].data == type]
+                for cls, type in ((VideoTrack, VIDEO_TRACK), (AudioTrack, AUDIO_TRACK), (SubtitleTrack, SUBTITLE_TRACK))
             )
         elif element.name == "Chapters":
             editions = [e for e in element if e.name == "EditionEntry"]
             if editions:
-                self.chapters.extend([Chapter.fromelement(c) for c in editions[0] if c.name == "ChapterAtom"])
+                self.chapters = [Chapter.fromelement(c) for c in editions[0] if c.name == "ChapterAtom"]
         elif element.name == "Tags":
             self.tags.extend([Tag.fromelement(t) for t in element if t.name == "Tag"])
 
