@@ -6,7 +6,7 @@ from importlib.resources import files
 from typing import Any, BinaryIO, NamedTuple
 from xml.dom import minidom
 
-from ...exceptions import ReadError
+from ...exceptions import ParserError, ReadError
 from ..stream import seek
 from .readers import (
     read_element_binary,
@@ -32,11 +32,13 @@ __all__ = [
     "UINTEGER",
     "UNICODE",
     "Element",
+    "Limits",
     "MasterElement",
     "Spec",
     "get_matroska_specs",
     "parse",
     "parse_element",
+    "parse_element_header",
     "seek",
 ]
 logger = logging.getLogger(__name__)
@@ -83,6 +85,25 @@ class Spec(NamedTuple):
     child_defaults: dict[str, Any]
 
 
+class Limits:
+    """How many elements and bytes of data can still be read, by all the calls that share it"""
+
+    def __init__(self, elements: int, data_size: int):
+        self.elements = elements
+        self.data_size = data_size
+
+    def count_element(self) -> None:
+        self.elements -= 1
+        if self.elements < 0:
+            raise ParserError("Too many elements")
+
+    def count_data(self, size: int) -> None:
+        # Not counted then: a damaged size would leave nothing for the other elements
+        if size > self.data_size:
+            raise ParserError("Too much data")
+        self.data_size -= size
+
+
 class Element:
     """`position` and `size` are those of the data, and `data` is what the reader of the `type` returns."""
 
@@ -111,8 +132,9 @@ class MasterElement(Element):
         ignore_element_types: list[int] | None = None,
         ignore_element_names: list[str] | None = None,
         max_level: int | None = None,
+        limits: Limits | None = None,
     ):
-        self.data = parse(stream, specs, self.size, ignore_element_types, ignore_element_names, max_level)
+        self.data = parse(stream, specs, self.size, ignore_element_types, ignore_element_names, max_level, limits)
 
     def get(self, name: str, default: Any = None) -> Any:
         if name not in self:
@@ -146,6 +168,7 @@ def parse(
     ignore_element_types: list[int] | None = None,
     ignore_element_names: list[str] | None = None,
     max_level: int | None = None,
+    limits: Limits | None = None,
 ) -> list:
     """Read the elements in `size` bytes, or a bit more: the last one is always complete."""
     ignore_element_types = ignore_element_types if ignore_element_types is not None else []
@@ -154,14 +177,13 @@ def parse(
     elements = []
     while size is None or stream.tell() - start < size:
         try:
-            element = parse_element(stream, specs)
+            element = parse_element_header(stream, specs, limits)
             if element is None:
                 continue
             logger.debug("%s %s parsed", element.__class__.__name__, element.name)
             if element.type in ignore_element_types or element.name in ignore_element_names:
                 logger.info("%s %s ignored", element.__class__.__name__, element.name)
-                if element.type == MASTER:
-                    seek(stream, element.size, io.SEEK_CUR)
+                seek(stream, element.size, io.SEEK_CUR)
                 continue
             if element.type == MASTER:
                 if max_level is not None and element.level >= max_level:
@@ -180,14 +202,48 @@ def parse(
                         element.size,
                     )
                     element.data = parse(
-                        stream, specs, element.size, ignore_element_types, ignore_element_names, max_level
+                        stream, specs, element.size, ignore_element_types, ignore_element_names, max_level, limits
                     )
+            else:
+                if limits is not None:
+                    limits.count_data(element.size)
+                _read_data(element, stream, specs)
             elements.append(element)
         except ReadError:
             if size is not None:
                 raise
             break
     return elements
+
+
+def parse_element_header(stream: BinaryIO, specs: dict[int, Spec], limits: Limits | None = None):
+    """Leave the stream at the data of the element, or after an element that is not in the specs."""
+    if limits is not None:
+        limits.count_element()
+    element_id = read_element_id(stream)
+    if element_id is None:
+        raise ReadError("Cannot read element id")
+    element_size = read_element_size(stream)
+    if element_size is None:
+        raise ReadError("Cannot read element size")
+    if element_id not in specs:
+        logger.debug("Element with id 0x%x is not in the specs", element_id)
+        seek(stream, element_size, io.SEEK_CUR)
+        return None
+    spec = specs[element_id]
+    if spec.type == MASTER:
+        return MasterElement(
+            element_id, spec.name, spec.level, stream.tell(), element_size, defaults=spec.child_defaults
+        )
+    return Element(element_id, spec.type, spec.name, spec.level, stream.tell(), element_size)
+
+
+def _read_data(element, stream, specs):
+    default = specs[element.id].default
+    if element.size == 0 and default is not None:
+        element.data = default
+    else:
+        element.data = READERS[element.type](stream, element.size)
 
 
 def parse_element(
@@ -200,29 +256,13 @@ def parse_element(
 ):
     ignore_element_types = ignore_element_types if ignore_element_types is not None else []
     ignore_element_names = ignore_element_names if ignore_element_names is not None else []
-    element_id = read_element_id(stream)
-    if element_id is None:
-        raise ReadError("Cannot read element id")
-    element_size = read_element_size(stream)
-    if element_size is None:
-        raise ReadError("Cannot read element size")
-    if element_id not in specs:
-        logger.error("Element with id 0x%x is not in the specs", element_id)
-        seek(stream, element_size, io.SEEK_CUR)
+    element = parse_element_header(stream, specs)
+    if element is None:
         return None
-    spec = specs[element_id]
-    if spec.type == MASTER:
-        element = MasterElement(
-            element_id, spec.name, spec.level, stream.tell(), element_size, defaults=spec.child_defaults
-        )
-        if load_children:
-            element.data = parse(stream, specs, element.size, ignore_element_types, ignore_element_names, max_level)
-    else:
-        element = Element(element_id, spec.type, spec.name, spec.level, stream.tell(), element_size)
-        if element_size == 0 and spec.default is not None:
-            element.data = spec.default
-        else:
-            element.data = READERS[spec.type](stream, element_size)
+    if element.type != MASTER:
+        _read_data(element, stream, specs)
+    elif load_children:
+        element.data = parse(stream, specs, element.size, ignore_element_types, ignore_element_names, max_level)
     return element
 
 

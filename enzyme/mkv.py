@@ -1,5 +1,6 @@
 import io
 import logging
+import zlib
 from datetime import timedelta
 from typing import BinaryIO
 
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
 MAX_JUNK = 4096
+# For the whole file: positions in a SeekHead can lead to the same data many times
+MAX_ELEMENTS = 250_000
+MAX_DATA_SIZE = 16 * 1024 * 1024
+MAX_CRC_SIZE = 16 * 1024 * 1024
 
 
 def _get_languages(element, name):
@@ -38,17 +43,16 @@ def _get_languages(element, name):
     return first.get(name, default), language_ietf
 
 
-def _find_segment(stream, specs):
+def _find_segment(stream, specs, limits):
     # Stop at the Segment: going past it fails when its size is unknown, as in a live recording
     while True:
         try:
-            element = ebml.parse_element(stream, specs)
+            element = ebml.parse_element_header(stream, specs, limits)
             if element is None:
                 continue
             if element.name == "Segment":
                 return element
-            if element.type == ebml.MASTER:
-                ebml.seek(stream, element.size, io.SEEK_CUR)
+            ebml.seek(stream, element.size, io.SEEK_CUR)
         except ReadError as e:
             raise MalformedMKVError("No Segment found") from e
 
@@ -62,14 +66,14 @@ def _skip_junk(stream):
             return
 
 
-def _iter_segment(stream, specs, position):
+def _iter_segment(stream, specs, position, limits):
     """Give the name and position of the elements before the first Cluster."""
     while True:
         try:
             ebml.seek(stream, position)
             _skip_junk(stream)
             position = stream.tell()
-            element = ebml.parse_element(stream, specs)
+            element = ebml.parse_element_header(stream, specs, limits)
             if element is not None:
                 # The size of the Segment can be unknown: only another root element ends it
                 if element.name == "Cluster" or element.level == 0:
@@ -81,12 +85,24 @@ def _iter_segment(stream, specs, position):
             return
 
 
-def _load_element(stream, specs, name, position):
+def _has_wrong_crc(stream, specs, element):
+    if element.size == 0:
+        return False
+    ebml.seek(stream, element.position)
+    crc = ebml.parse_element_header(stream, specs)
+    if crc is None or crc.name != "CRC-32" or crc.size > element.size:
+        return False
+    expected = int.from_bytes(stream.read(crc.size), "little")
+    data = stream.read(max(element.position + element.size - stream.tell(), 0))
+    return zlib.crc32(data) != expected
+
+
+def _load_element(stream, specs, name, position, limits):
     ebml.seek(stream, position)
-    element = ebml.parse_element(stream, specs)
+    element = ebml.parse_element_header(stream, specs, limits)
     if element is None or element.name != name:
         raise MalformedMKVError(f"No {name} found")
-    element.load(stream, specs, ignore_element_names=["Void", "CRC-32"])
+    element.load(stream, specs, ignore_element_names=["Void", "CRC-32"], limits=limits)
     return element
 
 
@@ -115,11 +131,13 @@ class MKV:
         self._parsed_positions = set()
         self._parsed_names = set()
         self._tracks_error = None
+        self._limits = ebml.Limits(MAX_ELEMENTS, MAX_DATA_SIZE)
+        self._crc_size = MAX_CRC_SIZE
 
         try:
             logger.info("Reading Segment element")
             specs = ebml.get_matroska_specs()
-            segment = _find_segment(stream, specs)
+            segment = _find_segment(stream, specs, self._limits)
             self._read_segment(segment, stream, specs)
         except (ParserError, RecursionError) as e:
             raise MalformedMKVError(f"Parsing error: {e}") from e
@@ -127,7 +145,7 @@ class MKV:
             raise MalformedMKVError(f"Missing or repeated element: {e}") from e
 
     def _read_segment(self, segment, stream, specs):
-        for name, position in _iter_segment(stream, specs, segment.position):
+        for name, position in _iter_segment(stream, specs, segment.position, self._limits):
             self._read_position(name, position, segment, stream, specs)
             if "SeekHead" in self._parsed_names:
                 break
@@ -153,7 +171,8 @@ class MKV:
         logger.info("Processing element %s at position %d", name, position)
         seeks = []
         try:
-            element = _load_element(stream, specs, name, position)
+            element = _load_element(stream, specs, name, position, self._limits)
+            self._check_crc(element, stream, specs, position)
             if name == "SeekHead":
                 seeks = _read_seekhead(element, specs)
             else:
@@ -166,6 +185,13 @@ class MKV:
         self._parsed_names.add(name)
         for seek_name, seek_position in seeks:
             self._read_position(seek_name, segment.position + seek_position, segment, stream, specs)
+
+    def _check_crc(self, element, stream, specs, position):
+        if element.size > self._crc_size:
+            return
+        self._crc_size -= element.size
+        if _has_wrong_crc(stream, specs, element):
+            logger.warning("The %s element at position %d doesn't match its CRC-32", element.name, position)
 
     def _read_element(self, element):
         if element.name == "Info":
@@ -280,7 +306,7 @@ class Track:
         )
 
     def __repr__(self):
-        return f"<{self.__class__.__name__} [{self.number}, name={self.name!r}, language={self.language}]>"
+        return f"<{self.__class__.__name__} [{self.number}, name={self.name!r}, language={self.language!r}]>"
 
     def __str__(self):
         return str(self.__dict__)
@@ -329,8 +355,8 @@ class VideoTrack(Track):
 
     def __repr__(self):
         return (
-            f"<{self.__class__.__name__} [{self.number}, {self.width}x{self.height}, {self.codec_id}, "
-            f"name={self.name!r}, language={self.language}]>"
+            f"<{self.__class__.__name__} [{self.number}, {self.width}x{self.height}, {self.codec_id!r}, "
+            f"name={self.name!r}, language={self.language!r}]>"
         )
 
     def __str__(self):
@@ -359,7 +385,7 @@ class AudioTrack(Track):
     def __repr__(self):
         return (
             f"<{self.__class__.__name__} [{self.number}, {self.channels} channel(s), {self.sampling_frequency:.0f}Hz, "
-            f"{self.codec_id}, name={self.name!r}, language={self.language}]>"
+            f"{self.codec_id!r}, name={self.name!r}, language={self.language!r}]>"
         )
 
 
@@ -430,7 +456,7 @@ class SimpleTag:
     def __repr__(self):
         return (
             f"<{self.__class__.__name__} "
-            f"[{self.name}, language={self.language}, default={self.default}, string={self.string}]>"
+            f"[{self.name!r}, language={self.language!r}, default={self.default}, string={self.string!r}]>"
         )
 
 
