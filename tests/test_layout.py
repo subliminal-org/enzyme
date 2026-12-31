@@ -1,4 +1,5 @@
 import io
+import zlib
 
 import pytest
 from test_damaged import UNKNOWN, VIDEO, build, seek
@@ -120,3 +121,41 @@ def test_first_copy_damaged():
 def test_every_copy_damaged():
     with pytest.raises(MalformedMKVError, match="Damaged Tracks element"):
         load(INFO, encode("Tracks", VIDEO, AUDIO), encode("Tracks", AUDIO), CLUSTER)
+
+
+def add_crc(name, data, crc=0):
+    return encode(name, encode("CRC-32", (zlib.crc32(data) ^ crc).to_bytes(4, "little")), data)
+
+
+def test_crc(caplog):
+    title = encode("Title", b"title")
+    assert load(add_crc("Info", title), add_crc("Tracks", VIDEO)).info.title == "title"
+    assert caplog.text == ""
+    mkv = load(add_crc("Info", title, 1), add_crc("Tracks", VIDEO, 1))
+    assert mkv.info.title == "title"
+    assert len(mkv.video_tracks) == 1
+    assert "The Info element at position 12 doesn't match its CRC-32" in caplog.text
+    assert "The Tracks element" in caplog.text
+
+
+def test_crc_of_an_element_too_large(monkeypatch, caplog):
+    monkeypatch.setattr("enzyme.mkv.MAX_CRC_SIZE", 20)
+    assert load(add_crc("Tracks", VIDEO, 1)).video_tracks
+    assert caplog.text == ""
+
+
+def test_crc_past_the_end_of_the_element():
+    class Stream(io.BytesIO):
+        def read(self, size=-1):
+            assert size >= 0
+            return super().read(size)
+
+    info = encode("Info")[:-1] + b"\2" + CRC
+    assert MKV(Stream(encode("Segment", info, TRACKS))).video_tracks
+
+
+@pytest.mark.parametrize("number", range(1, 9))
+def test_crc_of_the_samples(samples, caplog, number):
+    with (samples / f"test{number}.mkv").open("rb") as stream:
+        MKV(stream)
+    assert "CRC-32" not in caplog.text
