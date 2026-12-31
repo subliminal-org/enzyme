@@ -1,4 +1,3 @@
-import errno
 import io
 import logging
 from collections import defaultdict
@@ -8,6 +7,7 @@ from typing import Any, BinaryIO, NamedTuple
 from xml.dom import minidom
 
 from ...exceptions import ReadError
+from ..stream import seek
 from .readers import (
     read_element_binary,
     read_element_date,
@@ -137,16 +137,6 @@ class MasterElement(Element):
 
     def __iter__(self):
         return iter(self.data)
-
-
-def seek(stream: BinaryIO, offset: int, whence: int = io.SEEK_SET) -> None:
-    try:
-        stream.seek(offset, whence)
-    # The error for a position that is too large depends on the kind of stream and on the file system
-    except (OverflowError, ValueError, OSError) as e:
-        if isinstance(e, OSError) and e.errno != errno.EINVAL:
-            raise
-        raise ReadError(f"Cannot seek to {offset}") from e
 
 
 def parse(

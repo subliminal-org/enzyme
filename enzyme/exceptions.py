@@ -1,4 +1,12 @@
-__all__ = ["Error", "MalformedMKVError", "ParserError", "ReadError", "SizeError"]
+__all__ = [
+    "Error",
+    "MalformedMKVError",
+    "MalformedMP4Error",
+    "ParserError",
+    "ReadError",
+    "SizeError",
+    "UnknownFormatError",
+]
 
 
 class Error(Exception):
@@ -6,6 +14,14 @@ class Error(Exception):
 
 
 class MalformedMKVError(Error):
+    pass
+
+
+class MalformedMP4Error(Error):
+    pass
+
+
+class UnknownFormatError(Error):
     pass
 
 
