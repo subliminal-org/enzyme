@@ -1,6 +1,7 @@
 import io
 import logging
 import zlib
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import BinaryIO
 
@@ -14,7 +15,9 @@ __all__ = [
     "VIDEO_TRACK",
     "AudioTrack",
     "Chapter",
+    "Colour",
     "Info",
+    "MasteringMetadata",
     "SimpleTag",
     "SubtitleTrack",
     "Tag",
@@ -128,7 +131,7 @@ def _to_dict(value):
         return [_to_dict(v) for v in value]
     if isinstance(value, dict):
         return {k: _to_dict(v) for k, v in value.items()}
-    if isinstance(value, (Info, Track, Chapter, Tag, Targets, SimpleTag)):
+    if isinstance(value, (Info, Track, Colour, MasteringMetadata, Chapter, Tag, Targets, SimpleTag)):
         return _to_dict(vars(value))
     return value
 
@@ -353,6 +356,90 @@ class Track:
         return str(self.__dict__)
 
 
+@dataclass(kw_only=True)
+class MasteringMetadata:
+    """The screen on which the colours were chosen. The luminances are in cd/m²."""
+
+    primary_r_chromaticity_x: float | None = None
+    primary_r_chromaticity_y: float | None = None
+    primary_g_chromaticity_x: float | None = None
+    primary_g_chromaticity_y: float | None = None
+    primary_b_chromaticity_x: float | None = None
+    primary_b_chromaticity_y: float | None = None
+    white_point_chromaticity_x: float | None = None
+    white_point_chromaticity_y: float | None = None
+    luminance_max: float | None = None
+    luminance_min: float | None = None
+
+    @classmethod
+    def fromelement(cls, element: ebml.MasterElement):
+        return cls(
+            primary_r_chromaticity_x=element.get("PrimaryRChromaticityX"),
+            primary_r_chromaticity_y=element.get("PrimaryRChromaticityY"),
+            primary_g_chromaticity_x=element.get("PrimaryGChromaticityX"),
+            primary_g_chromaticity_y=element.get("PrimaryGChromaticityY"),
+            primary_b_chromaticity_x=element.get("PrimaryBChromaticityX"),
+            primary_b_chromaticity_y=element.get("PrimaryBChromaticityY"),
+            white_point_chromaticity_x=element.get("WhitePointChromaticityX"),
+            white_point_chromaticity_y=element.get("WhitePointChromaticityY"),
+            luminance_max=element.get("LuminanceMax"),
+            luminance_min=element.get("LuminanceMin"),
+        )
+
+
+@dataclass(kw_only=True)
+class Colour:
+    """The numbers are those of the specification, such as 16 (PQ) or 18 (HLG) for `transfer_characteristics`.
+
+    When unspecified, `matrix_coefficients`, `transfer_characteristics` and `primaries` are 2, and `bits_per_channel`,
+    `range` and the chroma sitings are 0.
+    """
+
+    matrix_coefficients: int | None = None
+    bits_per_channel: int | None = None
+    chroma_subsampling_horz: int | None = None
+    chroma_subsampling_vert: int | None = None
+    cb_subsampling_horz: int | None = None
+    cb_subsampling_vert: int | None = None
+    chroma_siting_horz: int | None = None
+    chroma_siting_vert: int | None = None
+    range: int | None = None
+    transfer_characteristics: int | None = None
+    primaries: int | None = None
+    max_cll: int | None = None
+    max_fall: int | None = None
+    mastering_metadata: MasteringMetadata | None = None
+
+    @classmethod
+    def fromelement(cls, element: ebml.MasterElement):
+        return cls(
+            matrix_coefficients=element.get("MatrixCoefficients"),
+            bits_per_channel=element.get("BitsPerChannel"),
+            chroma_subsampling_horz=element.get("ChromaSubsamplingHorz"),
+            chroma_subsampling_vert=element.get("ChromaSubsamplingVert"),
+            cb_subsampling_horz=element.get("CbSubsamplingHorz"),
+            cb_subsampling_vert=element.get("CbSubsamplingVert"),
+            chroma_siting_horz=element.get("ChromaSitingHorz"),
+            chroma_siting_vert=element.get("ChromaSitingVert"),
+            range=element.get("Range"),
+            transfer_characteristics=element.get("TransferCharacteristics"),
+            primaries=element.get("Primaries"),
+            max_cll=element.get("MaxCLL"),
+            max_fall=element.get("MaxFALL"),
+            mastering_metadata=(
+                MasteringMetadata.fromelement(element["MasteringMetadata"]) if "MasteringMetadata" in element else None
+            ),
+        )
+
+
+def _read_colour(video):
+    try:
+        return Colour.fromelement(video["Colour"]) if "Colour" in video else None
+    except KeyError as e:
+        logger.warning("Skipping damaged Colour element: %r", e)
+        return None
+
+
 class VideoTrack(Track):
     def __init__(
         self,
@@ -365,6 +452,7 @@ class VideoTrack(Track):
         display_height=None,
         display_unit=None,
         aspect_ratio_type=None,
+        colour=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -377,6 +465,7 @@ class VideoTrack(Track):
         self.display_height = display_height
         self.display_unit = display_unit
         self.aspect_ratio_type = aspect_ratio_type
+        self.colour = colour
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
@@ -392,6 +481,7 @@ class VideoTrack(Track):
         videotrack.display_height = element["Video"].get("DisplayHeight")
         videotrack.display_unit = element["Video"].get("DisplayUnit")
         videotrack.aspect_ratio_type = element["Video"].get("AspectRatioType")
+        videotrack.colour = _read_colour(element["Video"])
         return videotrack
 
     def __repr__(self):

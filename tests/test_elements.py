@@ -1,9 +1,11 @@
 import io
+from dataclasses import fields
 from datetime import timedelta
+from struct import pack
 
 import pytest
 
-from enzyme.mkv import AudioTrack, Chapter, SimpleTag, SubtitleTrack, Tag, VideoTrack
+from enzyme.mkv import MKV, AudioTrack, Chapter, Colour, MasteringMetadata, SimpleTag, SubtitleTrack, Tag, VideoTrack
 from enzyme.parsers import ebml
 
 SPECS = ebml.get_matroska_specs()
@@ -78,6 +80,77 @@ def test_uid_and_default_duration():
     assert (track.uid, track.default_duration) == (2**64 - 1, 41708333)
     track = SubtitleTrack.fromelement(parse("TrackEntry", encode("DefaultDuration", b"\0")))
     assert (track.uid, track.default_duration) == (None, None)
+
+
+def read_colour(*children):
+    return VideoTrack.fromelement(parse("TrackEntry", encode("Video", *children))).colour
+
+
+def test_colour():
+    mastering = encode(
+        "MasteringMetadata", encode("PrimaryRChromaticityX", pack(">f", 0.5)), encode("LuminanceMax", pack(">d", 1000))
+    )
+    colour = read_colour(
+        encode(
+            "Colour",
+            encode("TransferCharacteristics", b"\x10"),
+            encode("Primaries", b"\x09"),
+            encode("BitsPerChannel", b"\x0a"),
+            encode("ChromaSubsamplingHorz", b"\1"),
+            encode("MaxCLL", b"\x03\xe8"),
+            encode("MaxFALL", b"\x64"),
+            mastering,
+        )
+    )
+    assert colour == Colour(
+        matrix_coefficients=2,
+        bits_per_channel=10,
+        chroma_subsampling_horz=1,
+        chroma_siting_horz=0,
+        chroma_siting_vert=0,
+        range=0,
+        transfer_characteristics=16,
+        primaries=9,
+        max_cll=1000,
+        max_fall=100,
+        mastering_metadata=MasteringMetadata(primary_r_chromaticity_x=0.5, luminance_max=1000),
+    )
+
+
+def test_colour_names():
+    """Each attribute has the value of its own element"""
+    for cls, name in ((Colour, "Colour"), (MasteringMetadata, "MasteringMetadata")):
+        for field in fields(cls):
+            element = next(n for n in IDS if n.lower() == field.name.replace("_", ""))
+            if SPECS[IDS[element]].type == ebml.MASTER:
+                continue
+            value = pack(">f", 7) if SPECS[IDS[element]].type == ebml.FLOAT else b"\7"
+            assert getattr(cls.fromelement(parse(name, encode(element, value))), field.name) == 7
+
+
+def test_no_colour():
+    assert read_colour() is None
+    assert read_colour(encode("Colour")).mastering_metadata is None
+
+
+@pytest.mark.parametrize(
+    "children",
+    [
+        pytest.param([encode("Colour")] * 2, id="two Colour"),
+        pytest.param([encode("Colour", encode("Range", b"\1") * 2)], id="two Range"),
+    ],
+)
+def test_damaged_colour(children, caplog):
+    assert read_colour(*children) is None
+    assert "Skipping damaged Colour" in caplog.text
+
+
+def test_colour_to_dict():
+    colour = encode("Colour", encode("MasteringMetadata"))
+    track = encode("TrackEntry", encode("TrackType", b"\1"), encode("Video", colour))
+    mkv = MKV(io.BytesIO(encode("Segment", encode("Tracks", track))))
+    colour = mkv.to_dict()["video_tracks"][0]["colour"]
+    assert (colour["primaries"], colour["mastering_metadata"]["luminance_max"]) == (2, None)
 
 
 def test_crop():

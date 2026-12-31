@@ -60,6 +60,16 @@ gives the frames per second:
 24.0
 ```
 
+`video.colour` has the colour information, or is `None`. Its numbers are those of the
+[Matroska specification](https://www.rfc-editor.org/rfc/rfc9559.html#name-colour-element), which tell if a video is HDR:
+
+```python
+>>> def get_hdr(video):
+...     return {16: 'PQ', 18: 'HLG'}.get(video.colour.transfer_characteristics) if video.colour else None
+```
+
+HDR10 is PQ, and usually comes with `video.colour.mastering_metadata`.
+
 ### 🏷️ Tags and chapters
 
 The tags of a track have its `uid` in `tag.targets.track_uids`.
