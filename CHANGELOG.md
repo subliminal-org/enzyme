@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/subliminal-org/enzyme/compare/0.6.0...0.7.0) (2026-12-31)
+
+
+### Features
+
+* read the UID, the optional flags and the frame duration of tracks ([#104](https://github.com/subliminal-org/enzyme/issues/104)) ([a2539b0](https://github.com/subliminal-org/enzyme/commit/a2539b0ae591f76e6ca57bf4921504f686f140bb)), refs [#102](https://github.com/subliminal-org/enzyme/issues/102)
+
 ## [0.6.0](https://github.com/subliminal-org/enzyme/compare/0.5.2...0.6.0) (2026-12-31)
 
 
