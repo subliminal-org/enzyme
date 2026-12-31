@@ -42,6 +42,11 @@ def _get_languages(element, name):
     return first.get(name, default), language_ietf
 
 
+def _get_optional_flag(element, name):
+    value = element.get(name)
+    return None if value is None else bool(value)
+
+
 def _find_segment(stream, specs, limits):
     # Stop at the Segment: going past it fails when its size is unknown, as in a live recording
     while True:
@@ -262,6 +267,11 @@ class Info:
 
 
 class Track:
+    """The flags from `hearing_impaired` to `commentary` are None when they are not in the file.
+
+    `default_duration` is the duration of a frame, in nanoseconds.
+    """
+
     def __init__(
         self,
         type=None,
@@ -275,6 +285,13 @@ class Track:
         codec_id=None,
         codec_name=None,
         language_ietf=None,
+        uid=None,
+        hearing_impaired=None,
+        visual_impaired=None,
+        text_descriptions=None,
+        original=None,
+        commentary=None,
+        default_duration=None,
     ):
         self.type = type
         self.number = number
@@ -287,6 +304,13 @@ class Track:
         self.lacing = lacing
         self.codec_id = codec_id
         self.codec_name = codec_name
+        self.uid = uid
+        self.hearing_impaired = hearing_impaired
+        self.visual_impaired = visual_impaired
+        self.text_descriptions = text_descriptions
+        self.original = original
+        self.commentary = commentary
+        self.default_duration = default_duration
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
@@ -312,6 +336,14 @@ class Track:
             lacing=lacing,
             codec_id=codec_id,
             codec_name=codec_name,
+            uid=element.get("TrackUID"),
+            hearing_impaired=_get_optional_flag(element, "FlagHearingImpaired"),
+            visual_impaired=_get_optional_flag(element, "FlagVisualImpaired"),
+            text_descriptions=_get_optional_flag(element, "FlagTextDescriptions"),
+            original=_get_optional_flag(element, "FlagOriginal"),
+            commentary=_get_optional_flag(element, "FlagCommentary"),
+            # The specification forbids 0
+            default_duration=element.get("DefaultDuration") or None,
         )
 
     def __repr__(self):

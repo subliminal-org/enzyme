@@ -645,3 +645,11 @@ def test_test8(samples):
         == "Matroska Validation File 8, audio missing between timecodes 6.019s and 6.360s"
     )
     assert mkv.tags[0].simpletags[2].binary is None
+
+
+def test_uid_and_default_duration(samples):
+    with (samples / "test5.mkv").open("rb") as stream:
+        mkv = MKV(stream)
+    assert (mkv.video_tracks[0].uid, mkv.video_tracks[0].default_duration) == (1258329745, 41666665)
+    assert [t.uid for t in mkv.audio_tracks] == [3452711582, 215750297]
+    assert mkv.subtitle_tracks[0].default_duration is None
