@@ -85,3 +85,38 @@ def test_to_dict():
     data["tags"][0]["targets"]["track_uids"].clear()
     assert mkv.video_tracks[0].crop["top"] == 0
     assert mkv.tags[0].targets.track_uids == [1]
+
+
+CHAPTERS = encode("Chapters", encode("EditionEntry", encode("ChapterAtom", encode("ChapterTimeStart", b"\0"))))
+OTHER_INFO = encode("Info", encode("Title", b"other"))
+TAGS = encode("Tags", encode("Tag"))
+AUDIO = encode("TrackEntry", encode("TrackType", b"\2"))
+
+
+def test_repeated_elements():
+    mkv = load(INFO, TRACKS, CHAPTERS, TAGS, OTHER_INFO, TRACKS, CHAPTERS, TAGS, CLUSTER)
+    assert mkv.info.title == "title"
+    assert (len(mkv.video_tracks), len(mkv.chapters), len(mkv.tags)) == (1, 1, 2)
+
+
+def test_repeated_elements_in_the_seekhead():
+    parts = (
+        ("Info", encode("Title", b"title")),
+        ("Tracks", VIDEO),
+        ("Info", encode("Title", b"other")),
+        ("Tracks", VIDEO),
+    )
+    mkv = MKV(io.BytesIO(build(*parts)))
+    assert mkv.info.title == "title"
+    assert len(mkv.video_tracks) == 1
+
+
+def test_first_copy_damaged():
+    mkv = load(encode("Info", encode("Title"), encode("Title")), encode("Tracks", VIDEO, AUDIO), INFO, TRACKS, CLUSTER)
+    assert mkv.info.title == "title"
+    assert (len(mkv.video_tracks), len(mkv.audio_tracks)) == (1, 0)
+
+
+def test_every_copy_damaged():
+    with pytest.raises(MalformedMKVError, match="Damaged Tracks element"):
+        load(INFO, encode("Tracks", VIDEO, AUDIO), encode("Tracks", AUDIO), CLUSTER)
