@@ -58,8 +58,8 @@ def test_undamaged(load):
     "data",
     [
         pytest.param(b"", id="empty"),
-        pytest.param(encode("Segment", seek("Info", 0)), id="no SeekHead"),
-        pytest.param(encode("Segment", UNKNOWN + b"\x80"), id="unknown element in place of the SeekHead"),
+        pytest.param(encode("Segment", seek("Info", 0)), id="no SeekHead or Tracks"),
+        pytest.param(encode("Segment", UNKNOWN + b"\x80"), id="unknown element only"),
         pytest.param(encode("Segment", encode("SeekHead", encode("Seek", encode("SeekPosition")))), id="no SeekID"),
         pytest.param(
             encode("Segment", encode("SeekHead", encode("Seek", encode("SeekID", b"\xec")))), id="no SeekPosition"
@@ -150,15 +150,20 @@ def test_unexpected_elements(load):
 
 
 def test_seekhead_that_points_to_itself(load):
-    assert load(encode("Segment", encode("SeekHead", seek("SeekHead", 0))), recurse_seek_head=True).tags == []
+    assert load(encode("Segment", encode("SeekHead", seek("SeekHead", 0)))).tags == []
 
 
 def test_damaged_tracks_in_second_seekhead(load):
     start = len(encode("SeekHead", seek("SeekHead", 0)))
     data = encode("Segment", encode("SeekHead", seek("SeekHead", start)), encode("SeekHead", seek("Tracks", 0)))
-    assert load(data).video_tracks == []
     with pytest.raises(MalformedMKVError, match="No Tracks found"):
-        load(data, recurse_seek_head=True)
+        load(data)
+
+
+def test_damaged_second_seekhead(load, caplog):
+    mkv = load(build(("Tracks", VIDEO), ("SeekHead", encode("Seek", encode("SeekPosition")))))
+    assert mkv.video_tracks[0].height == 72
+    assert "Skipping damaged SeekHead" in caplog.text
 
 
 def test_chapters_without_edition(load):

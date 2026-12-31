@@ -228,6 +228,30 @@ def test_test3(samples):
     assert mkv.tags[0].simpletags[2].binary is None
 
 
+def test_test4(samples):
+    with (samples / "test4.mkv").open("rb") as stream:
+        mkv = MKV(stream)
+    # info
+    assert mkv.info.title is None
+    assert mkv.info.duration is None
+    assert mkv.info.date_utc == datetime(2010, 8, 21, 8, 42, 15)
+    # video track
+    assert len(mkv.video_tracks) == 1
+    assert mkv.video_tracks[0].codec_id == "V_THEORA"
+    assert (mkv.video_tracks[0].width, mkv.video_tracks[0].height) == (1280, 720)
+    # audio track
+    assert len(mkv.audio_tracks) == 1
+    assert mkv.audio_tracks[0].codec_id == "A_VORBIS"
+    assert mkv.audio_tracks[0].sampling_frequency == 48000.0
+    assert mkv.audio_tracks[0].channels == 2
+    # subtitle track
+    assert len(mkv.subtitle_tracks) == 0
+    # chapters
+    assert len(mkv.chapters) == 0
+    # tags
+    assert len(mkv.tags) == 0
+
+
 def test_test5(samples):
     with (samples / "test5.mkv").open("rb") as stream:
         mkv = MKV(stream)
