@@ -686,3 +686,16 @@ def test_detection():
     for data in (b"", b"RIFF\0\0\0\0AVI LIST"):
         with pytest.raises(UnknownFormatError):
             enzyme.parse(io.BytesIO(data))
+
+
+def test_box_that_ends_inside_of_its_header():
+    class Stream(io.BytesIO):
+        def read(self, size=-1):
+            assert size >= 0
+            return super().read(size)
+
+    chap = pack(">L4sQ", 1, b"chap", 100)
+    parent = isobmff.Box(Stream(chap + bytes(1000)), "tref", 0, 12)
+    child = parent.get("chap")
+    assert (child.size, child.read()) == (0, b"")
+    assert len(load(track("vide", video_entry(), box("tref", chap[:12]))).video_tracks) == 1

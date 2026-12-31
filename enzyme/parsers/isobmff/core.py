@@ -72,7 +72,7 @@ def _parse(stream, position, end, top_level=False):
             header_size = 16
         if size < header_size:
             raise ReadError(f"Invalid size of {type!r}: {size}")
-        # The last boxes of a truncated file are incomplete
-        size = min(size, end - position)
+        # The last boxes of a truncated file are incomplete, and can end inside of a header of 16 bytes
+        size = max(min(size, end - position), header_size)
         yield Box(stream, type.decode("latin-1"), position + header_size, size - header_size)
         position += size
