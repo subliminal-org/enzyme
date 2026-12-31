@@ -35,6 +35,11 @@ def _read(stream: BinaryIO, size: int) -> bytes:
     return data
 
 
+def _read_text(stream: BinaryIO, size: int) -> bytes:
+    # A writer can shorten a text without moving what follows: the rest is null bytes, or the end of the old text
+    return _read(stream, size).partition(b"\0")[0]
+
+
 def read_element_id(stream: BinaryIO) -> int | None:
     char = _read(stream, 1)
     byte = ord(char)
@@ -139,11 +144,11 @@ def read_element_float(stream: BinaryIO, size: int) -> float:
 
 
 def read_element_string(stream: BinaryIO, size: int) -> str:
-    return _read(stream, size).decode("ascii", "replace")
+    return _read_text(stream, size).decode("ascii", "replace")
 
 
 def read_element_unicode(stream: BinaryIO, size: int) -> str:
-    return _read(stream, size).decode("utf-8", "replace")
+    return _read_text(stream, size).decode("utf-8", "replace")
 
 
 def read_element_date(stream: BinaryIO, size: int) -> datetime:

@@ -31,6 +31,8 @@ MAX_JUNK = 4096
 MAX_ELEMENTS = 250_000
 MAX_DATA_SIZE = 16 * 1024 * 1024
 MAX_CRC_SIZE = 16 * 1024 * 1024
+# CodecPrivate can take several MiB, such as for subtitles in the ASS format
+IGNORED_ELEMENTS = ["Void", "CRC-32", "CodecPrivate"]
 
 
 def _get_languages(element, name):
@@ -106,7 +108,7 @@ def _load_element(stream, specs, name, position, limits):
     element = ebml.parse_element_header(stream, specs, limits)
     if element is None or element.name != name:
         raise MalformedMKVError(f"No {name} found")
-    element.load(stream, specs, ignore_element_names=["Void", "CRC-32"], limits=limits)
+    element.load(stream, specs, ignore_element_names=IGNORED_ELEMENTS, limits=limits)
     return element
 
 
@@ -356,8 +358,8 @@ class Track:
 class VideoTrack(Track):
     def __init__(
         self,
-        width=0,
-        height=0,
+        width=None,
+        height=None,
         interlaced=False,
         stereo_mode=None,
         crop=None,
@@ -381,6 +383,8 @@ class VideoTrack(Track):
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
         videotrack = super().fromelement(element)
+        if "Video" not in element:
+            return videotrack
         videotrack.width = element["Video"].get("PixelWidth", 0)
         videotrack.height = element["Video"].get("PixelHeight", 0)
         videotrack.interlaced = element["Video"].get("FlagInterlaced") == 1
@@ -417,6 +421,8 @@ class AudioTrack(Track):
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
         audiotrack = super().fromelement(element)
+        if "Audio" not in element:
+            return audiotrack
         audiotrack.sampling_frequency = element["Audio"].get("SamplingFrequency")
         audiotrack.channels = element["Audio"].get("Channels")
         audiotrack.output_sampling_frequency = element["Audio"].get("OutputSamplingFrequency")
@@ -424,8 +430,9 @@ class AudioTrack(Track):
         return audiotrack
 
     def __repr__(self):
+        frequency = None if self.sampling_frequency is None else f"{self.sampling_frequency:.0f}Hz"
         return (
-            f"<{self.__class__.__name__} [{self.number}, {self.channels} channel(s), {self.sampling_frequency:.0f}Hz, "
+            f"<{self.__class__.__name__} [{self.number}, {self.channels} channel(s), {frequency}, "
             f"{self.codec_id!r}, name={self.name!r}, language={self.language!r}]>"
         )
 

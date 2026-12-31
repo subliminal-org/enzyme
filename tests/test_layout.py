@@ -12,6 +12,7 @@ TRACKS = encode("Tracks", VIDEO)
 CLUSTER = encode("Cluster")
 CRC = encode("CRC-32", bytes(4))
 VOID = encode("Void", bytes(100))
+DAMAGED = encode("TrackEntry")
 
 
 def load(*children):
@@ -91,7 +92,6 @@ def test_to_dict():
 CHAPTERS = encode("Chapters", encode("EditionEntry", encode("ChapterAtom", encode("ChapterTimeStart", b"\0"))))
 OTHER_INFO = encode("Info", encode("Title", b"other"))
 TAGS = encode("Tags", encode("Tag"))
-AUDIO = encode("TrackEntry", encode("TrackType", b"\2"))
 
 
 def test_repeated_elements():
@@ -113,14 +113,16 @@ def test_repeated_elements_in_the_seekhead():
 
 
 def test_first_copy_damaged():
-    mkv = load(encode("Info", encode("Title"), encode("Title")), encode("Tracks", VIDEO, AUDIO), INFO, TRACKS, CLUSTER)
+    mkv = load(
+        encode("Info", encode("Title"), encode("Title")), encode("Tracks", VIDEO, DAMAGED), INFO, TRACKS, CLUSTER
+    )
     assert mkv.info.title == "title"
     assert (len(mkv.video_tracks), len(mkv.audio_tracks)) == (1, 0)
 
 
 def test_every_copy_damaged():
     with pytest.raises(MalformedMKVError, match="Damaged Tracks element"):
-        load(INFO, encode("Tracks", VIDEO, AUDIO), encode("Tracks", AUDIO), CLUSTER)
+        load(INFO, encode("Tracks", VIDEO, DAMAGED), encode("Tracks", DAMAGED), CLUSTER)
 
 
 def add_crc(name, data, crc=0):

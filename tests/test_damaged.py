@@ -68,8 +68,6 @@ def test_undamaged(load):
         pytest.param(encode("Segment", encode("SeekHead", seek("Tracks", 2**63 - 100))), id="unreadable position"),
         pytest.param(encode("Segment", encode("SeekHead", seek("Tracks", 0))), id="no Tracks"),
         pytest.param(build(("Tracks", encode("TrackEntry"))), id="no TrackType"),
-        pytest.param(build(("Tracks", encode("TrackEntry", encode("TrackType", b"\1")))), id="no Video"),
-        pytest.param(build(("Tracks", encode("TrackEntry", encode("TrackType", b"\2")))), id="no Audio"),
         pytest.param(build(("Tracks", VIDEO))[:-1], id="truncated"),
         pytest.param(
             build(("Tracks", encode("TrackEntry", encode("TrackType", b"\1"), encode("Video", *[b"\xba\x81\1"] * 2)))),

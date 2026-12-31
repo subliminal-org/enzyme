@@ -48,6 +48,18 @@ def test_tracks():
     assert (audio.sampling_frequency, audio.channels) == (8000.0, 1)
 
 
+def test_video_track_without_video():
+    track = VideoTrack.fromelement(parse("TrackEntry", encode("TrackNumber", b"\1")))
+    assert (track.number, track.width, track.height, track.crop) == (1, None, None, None)
+    assert repr(track) == "<VideoTrack [1, NonexNone, None, name=None, language='eng']>"
+
+
+def test_audio_track_without_audio():
+    track = AudioTrack.fromelement(parse("TrackEntry", encode("TrackNumber", b"\1")))
+    assert (track.number, track.sampling_frequency, track.channels) == (1, None, None)
+    assert repr(track) == "<AudioTrack [1, None channel(s), None, None, name=None, language='eng']>"
+
+
 @pytest.mark.parametrize(("value", "expected"), [(0, False), (1, True), (2, False)])
 def test_interlaced(value, expected):
     video = encode("Video", encode("FlagInterlaced", bytes([value])))
