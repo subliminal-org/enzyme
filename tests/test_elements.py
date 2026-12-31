@@ -54,6 +54,32 @@ def test_interlaced(value, expected):
     assert VideoTrack.fromelement(parse("TrackEntry", video)).interlaced is expected
 
 
+FLAGS = {
+    "FlagHearingImpaired": "hearing_impaired",
+    "FlagVisualImpaired": "visual_impaired",
+    "FlagTextDescriptions": "text_descriptions",
+    "FlagOriginal": "original",
+    "FlagCommentary": "commentary",
+}
+
+
+@pytest.mark.parametrize("name", FLAGS)
+@pytest.mark.parametrize(("data", "expected"), [(b"\0", False), (b"\1", True), (b"", False)])
+def test_optional_flags(name, data, expected):
+    track = SubtitleTrack.fromelement(parse("TrackEntry", encode(name, data)))
+    assert {flag: getattr(track, flag) for flag in FLAGS.values()} == dict.fromkeys(FLAGS.values()) | {
+        FLAGS[name]: expected
+    }
+
+
+def test_uid_and_default_duration():
+    children = encode("TrackUID", b"\xff" * 8), encode("DefaultDuration", (41708333).to_bytes(4))
+    track = VideoTrack.fromelement(parse("TrackEntry", encode("Video"), *children))
+    assert (track.uid, track.default_duration) == (2**64 - 1, 41708333)
+    track = SubtitleTrack.fromelement(parse("TrackEntry", encode("DefaultDuration", b"\0")))
+    assert (track.uid, track.default_duration) == (None, None)
+
+
 def test_crop():
     video = encode("Video", encode("PixelCropTop", b"\x08"), encode("PixelCropRight", b"\x02"))
     track = VideoTrack.fromelement(parse("TrackEntry", video))

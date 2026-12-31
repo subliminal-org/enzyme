@@ -49,7 +49,20 @@ A track without a language is in English: values missing from the file are the d
 Newer files also have an IETF language tag, such as `pt-BR`, in `track.language_ietf`. It is `None` when the file has
 none, and more precise than `language` otherwise. Chapters and tags have one too.
 
+The flags `hearing_impaired`, `visual_impaired`, `text_descriptions`, `original` and `commentary` are `None` when they are
+not in the file, as in many files: `False` means that the file says so.
+
+`track.default_duration` is the duration of a frame in nanoseconds, or `None`. For a video with a constant frame rate, it
+gives the frames per second:
+
+```python
+>>> round(1_000_000_000 / video.default_duration, 3)
+24.0
+```
+
 ### 🏷️ Tags and chapters
+
+The tags of a track have its `uid` in `tag.targets.track_uids`.
 
 ```python
 >>> {tag.name: tag.string for tag in mkv.tags[0].simpletags}['TITLE']
