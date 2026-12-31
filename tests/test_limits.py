@@ -3,7 +3,7 @@ import logging
 
 import pytest
 from test_damaged import UNKNOWN, VIDEO, build, seek
-from test_elements import IDS, encode
+from test_elements import IDS, complete, encode
 from test_layout import INFO, TRACKS, add_crc, load
 
 from enzyme import MKV, MalformedMKVError
@@ -59,7 +59,7 @@ def test_too_many_elements_outside_of_the_segment(monkeypatch, filler):
 
 def test_too_much_data(monkeypatch, caplog):
     monkeypatch.setattr("enzyme.mkv.MAX_DATA_SIZE", 1000)
-    mkv = load(encode("Info", encode("Title", b"a" * 1001)), TRACKS)
+    mkv = load(complete("Info", encode("Title", b"a" * 1001)), TRACKS)
     assert (len(mkv.video_tracks), mkv.info) == (1, None)
     assert "Too much data" in caplog.text
 
@@ -80,7 +80,7 @@ def test_ignored_data_is_not_read(data):
 
 
 def test_large_codec_private():
-    subtitle = encode("TrackEntry", encode("TrackType", b"\x11"), encode("CodecPrivate", bytes(10_000)))
+    subtitle = complete("TrackEntry", encode("CodecPrivate", bytes(10_000)))
     mkv = MKV(Stream(encode("Segment", encode("Tracks", subtitle, VIDEO))))
     assert (len(mkv.video_tracks), len(mkv.subtitle_tracks)) == (1, 1)
 
@@ -88,7 +88,8 @@ def test_large_codec_private():
 def test_wrong_position_does_not_read_the_data():
     start = len(encode("SeekHead", seek("Info", 0), seek("Tracks", 0)))
     seek_head = encode("SeekHead", seek("Info", start), seek("Tracks", start + len(LARGE_VOID)))
-    assert MKV(Stream(encode("Segment", seek_head, LARGE_VOID, TRACKS))).info is None
+    with pytest.raises(MalformedMKVError, match="No Info found"):
+        MKV(Stream(encode("Segment", seek_head, LARGE_VOID, TRACKS)))
 
 
 @pytest.mark.parametrize("ignored", [{"ignore_element_names": ["Void"]}, {"ignore_element_types": [ebml.BINARY]}])
@@ -107,7 +108,8 @@ def test_crc_limit_is_for_the_whole_file(monkeypatch, caplog):
 def test_crc_larger_than_its_element():
     crc = IDS["CRC-32"].to_bytes() + (1 << 56 | 10_000).to_bytes(8)
     info = encode("Info", crc)
-    assert MKV(Stream(encode("Segment", info, TRACKS, bytes(10_000)))).video_tracks
+    with pytest.raises(MalformedMKVError, match="past the end"):
+        MKV(Stream(encode("Segment", info, TRACKS, bytes(10_000))))
 
 
 def test_unknown_elements_are_not_in_the_logs(caplog):
@@ -120,8 +122,8 @@ def test_repr_escapes_the_text_of_the_file():
     text = b"\x1b[31m\nfake"
     language, codec = encode("Language", text), encode("CodecID", text)
     tracks = [
-        encode("TrackEntry", encode("TrackType", type), language, codec, *children)
-        for type, children in ((b"\1", [encode("Video")]), (b"\2", [encode("Audio")]), (b"\x11", []))
+        complete("TrackEntry", encode("TrackType", type), language, codec, *children)
+        for type, children in ((b"\1", [complete("Video")]), (b"\2", [encode("Audio")]), (b"\x11", []))
     ]
     tag = encode("SimpleTag", encode("TagName", text), encode("TagLanguage", text), encode("TagString", text))
     mkv = load(encode("Tags", encode("Tag", tag)), encode("Tracks", *tracks))

@@ -3,11 +3,11 @@ import zlib
 
 import pytest
 from test_damaged import UNKNOWN, VIDEO, build, seek
-from test_elements import encode
+from test_elements import complete, encode
 
 from enzyme import MKV, MalformedMKVError
 
-INFO = encode("Info", encode("Title", b"title"))
+INFO = complete("Info", encode("Title", b"title"))
 TRACKS = encode("Tracks", VIDEO)
 CLUSTER = encode("Cluster")
 CRC = encode("CRC-32", bytes(4))
@@ -26,7 +26,6 @@ def load(*children):
         pytest.param((INFO, TRACKS), id="no Cluster"),
         pytest.param((CRC, VOID, INFO, UNKNOWN + b"\x81\0", TRACKS, CLUSTER), id="other elements"),
         pytest.param((b"\n" * 134, INFO, TRACKS, CLUSTER), id="junk"),
-        pytest.param((encode("SeekHead", encode("Seek")), INFO, TRACKS), id="damaged SeekHead"),
     ],
 )
 def test_no_seekhead(children):
@@ -72,6 +71,15 @@ def test_elements_past_the_end(end):
         load(INFO, end, TRACKS)
 
 
+@pytest.mark.parametrize("end", [pytest.param(bytes(5000), id="junk"), pytest.param(TRACKS[:6], id="cut header")])
+def test_unreadable_end(caplog, end):
+    assert load(INFO, TRACKS).info.title == "title"
+    assert caplog.text == ""
+    mkv = load(INFO, TRACKS, end)
+    assert (mkv.info.title, len(mkv.video_tracks)) == ("title", 1)
+    assert "Skipping what follows position" in caplog.text
+
+
 def test_to_dict():
     targets = encode("Targets", encode("TagTrackUID", b"\1"))
     tag = encode("Tag", targets, encode("SimpleTag", encode("TagName", b"COVER"), encode("TagBinary", b"\2")))
@@ -90,7 +98,7 @@ def test_to_dict():
 
 
 CHAPTERS = encode("Chapters", encode("EditionEntry", encode("ChapterAtom", encode("ChapterTimeStart", b"\0"))))
-OTHER_INFO = encode("Info", encode("Title", b"other"))
+OTHER_INFO = complete("Info", encode("Title", b"other"))
 TAGS = encode("Tags", encode("Tag"))
 
 
@@ -113,11 +121,21 @@ def test_repeated_elements_in_the_seekhead():
 
 
 def test_first_copy_damaged():
-    mkv = load(
-        encode("Info", encode("Title"), encode("Title")), encode("Tracks", VIDEO, DAMAGED), INFO, TRACKS, CLUSTER
-    )
+    mkv = load(complete("Info", encode("Title") * 2), encode("Tracks", VIDEO, DAMAGED), INFO, TRACKS, CLUSTER)
     assert mkv.info.title == "title"
     assert (len(mkv.video_tracks), len(mkv.audio_tracks)) == (1, 0)
+
+
+def test_truncated_copy(caplog):
+    second = len(encode("SeekHead", seek("Tracks", 0), seek("Tracks", 0)))
+    mkv = load(encode("SeekHead", seek("Tracks", 10**6), seek("Tracks", second)), TRACKS)
+    assert len(mkv.video_tracks) == 1
+    assert "Skipping unreadable Tracks" in caplog.text
+
+
+def test_every_copy_of_info_damaged():
+    with pytest.raises(MalformedMKVError, match="Damaged Info element"):
+        load(encode("Info"), TRACKS, encode("Info"))
 
 
 def test_every_copy_damaged():
@@ -130,10 +148,10 @@ def add_crc(name, data, crc=0):
 
 
 def test_crc(caplog):
-    title = encode("Title", b"title")
-    assert load(add_crc("Info", title), add_crc("Tracks", VIDEO)).info.title == "title"
+    info = INFO[len(encode("Info")) :]
+    assert load(add_crc("Info", info), add_crc("Tracks", VIDEO)).info.title == "title"
     assert caplog.text == ""
-    mkv = load(add_crc("Info", title, 1), add_crc("Tracks", VIDEO, 1))
+    mkv = load(add_crc("Info", info, 1), add_crc("Tracks", VIDEO, 1))
     assert mkv.info.title == "title"
     assert len(mkv.video_tracks) == 1
     assert "The Info element at position 12 doesn't match its CRC-32" in caplog.text
@@ -153,7 +171,8 @@ def test_crc_past_the_end_of_the_element():
             return super().read(size)
 
     info = encode("Info")[:-1] + b"\2" + CRC
-    assert MKV(Stream(encode("Segment", info, TRACKS))).video_tracks
+    with pytest.raises(MalformedMKVError, match="past the end"):
+        MKV(Stream(encode("Segment", info, TRACKS)))
 
 
 @pytest.mark.parametrize("number", range(1, 9))

@@ -97,9 +97,14 @@ Traceback (most recent call last):
 enzyme.exceptions.MalformedMKVError: No Segment found
 ```
 
-It is the only exception to expect from a damaged file, when its tracks can't be read. Other damaged parts are left out with
-a warning in the logs, as are those that would take too much memory, and `�` replaces the invalid characters of a text.
-Data that doesn't match its CRC-32 is kept, also with a warning.
+It is the only exception to expect from a bad file:
+
+- When a file breaks the [specification](https://www.rfc-editor.org/rfc/rfc9559.html), such as with a value that is missing,
+  repeated or invalid, `MKV` raises it.
+- When a file is incomplete, such as a partial download, `MKV` leaves out what it can't read with a warning in the logs. It
+  raises only when it can't read the tracks. Parts that would take too much memory are left out in the same way.
+
+Data that doesn't match its CRC-32 is kept, with a warning.
 
 ## 🤝 Contributing
 
