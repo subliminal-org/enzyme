@@ -1,8 +1,9 @@
 import io
+from datetime import timedelta
 
 import pytest
 
-from enzyme.mkv import AudioTrack, Chapter, SimpleTag, SubtitleTrack, VideoTrack
+from enzyme.mkv import AudioTrack, Chapter, SimpleTag, SubtitleTrack, Tag, VideoTrack
 from enzyme.parsers import ebml
 
 SPECS = ebml.get_matroska_specs()
@@ -63,6 +64,9 @@ def test_simpletag():
     tag = SimpleTag.fromelement(parse("SimpleTag"))
     assert tag.language == "und"
     assert tag.default is True
+    assert tag.binary is None
+    assert SimpleTag.fromelement(parse("SimpleTag", encode("TagBinary", b"\1\2"))).binary == b"\1\2"
+    assert SimpleTag.fromelement(parse("SimpleTag", encode("TagBinary"))).binary == b""
 
 
 def test_chapter():
@@ -75,7 +79,6 @@ def test_chapter():
 @pytest.mark.parametrize(
     ("languages", "expected"),
     [
-        ({}, "eng"),
         ({"Language": b"fre"}, "fre"),
         ({"Language": b"por", "LanguageBCP47": b"pt-BR"}, "por"),
         ({"LanguageBCP47": b"pt-BR"}, None),
@@ -89,7 +92,14 @@ def test_language(languages, expected):
     chapter = Chapter.fromelement(parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display))
     assert (chapter.language, chapter.language_ietf) == (expected, language_ietf)
     tag = SimpleTag.fromelement(parse("SimpleTag", *(encode(f"Tag{n}", value) for n, value in languages.items())))
-    assert (tag.language, tag.language_ietf) == (languages.get("Language", b"und").decode(), language_ietf)
+    assert (tag.language, tag.language_ietf) == (expected, language_ietf)
+
+
+def test_missing_language():
+    assert SubtitleTrack.fromelement(parse("TrackEntry")).language == "eng"
+    display = encode("ChapterDisplay")
+    assert Chapter.fromelement(parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display)).language == "eng"
+    assert SimpleTag.fromelement(parse("SimpleTag")).language == "und"
 
 
 def test_chapter_with_several_languages():
@@ -97,3 +107,29 @@ def test_chapter_with_several_languages():
     display = encode("ChapterDisplay", *(encode(name, value) for name, values in names.items() for value in values))
     chapter = Chapter.fromelement(parse("ChapterAtom", encode("ChapterTimeStart", b"\0"), display))
     assert (chapter.language, chapter.language_ietf) == ("por", "pt-BR")
+
+
+def test_chapter_times():
+    times = encode("ChapterTimeStart", (10**9).to_bytes(8)), encode("ChapterTimeEnd", (2500 * 10**6).to_bytes(8))
+    chapter = Chapter.fromelement(parse("ChapterAtom", *times))
+    assert (chapter.start, chapter.end) == (timedelta(seconds=1), timedelta(seconds=2.5))
+    assert Chapter.fromelement(parse("ChapterAtom", times[0])).end is None
+
+
+def test_targets():
+    uids = (encode("TagTrackUID", b"\1"), encode("TagTrackUID", b"\2"), encode("TagChapterUID", b"\3"))
+    targets = encode("Targets", encode("TargetTypeValue", b"\x1e"), encode("TargetType", b"CHAPTER"), *uids)
+    assert vars(Tag.fromelement(parse("Tag", targets)).targets) == {
+        "type_value": 30,
+        "type": "CHAPTER",
+        "track_uids": [1, 2],
+        "edition_uids": [],
+        "chapter_uids": [3],
+        "attachment_uids": [],
+    }
+
+
+@pytest.mark.parametrize("children", [(), (encode("Targets"),)])
+def test_targets_defaults(children):
+    targets = Tag.fromelement(parse("Tag", *children)).targets
+    assert (targets.type_value, targets.type, targets.track_uids) == (50, None, [])

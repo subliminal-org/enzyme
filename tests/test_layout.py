@@ -1,0 +1,87 @@
+import io
+
+import pytest
+from test_damaged import UNKNOWN, VIDEO, build, seek
+from test_elements import encode
+
+from enzyme import MKV, MalformedMKVError
+
+INFO = encode("Info", encode("Title", b"title"))
+TRACKS = encode("Tracks", VIDEO)
+CLUSTER = encode("Cluster")
+CRC = encode("CRC-32", bytes(4))
+VOID = encode("Void", bytes(100))
+
+
+def load(*children):
+    return MKV(io.BytesIO(encode("Segment", *children)))
+
+
+@pytest.mark.parametrize(
+    "children",
+    [
+        pytest.param((INFO, TRACKS, CLUSTER), id="Cluster"),
+        pytest.param((INFO, TRACKS), id="no Cluster"),
+        pytest.param((CRC, VOID, INFO, UNKNOWN + b"\x81\0", TRACKS, CLUSTER), id="other elements"),
+        pytest.param((b"\n" * 134, INFO, TRACKS, CLUSTER), id="junk"),
+        pytest.param((encode("SeekHead", encode("Seek")), INFO, TRACKS), id="damaged SeekHead"),
+    ],
+)
+def test_no_seekhead(children):
+    mkv = load(*children)
+    assert mkv.info.title == "title"
+    assert len(mkv.video_tracks) == 1
+
+
+@pytest.mark.parametrize(
+    "before", [pytest.param(CRC, id="CRC-32"), pytest.param(VOID, id="Void"), pytest.param(INFO, id="Info")]
+)
+def test_elements_before_the_seekhead(before):
+    start = len(before) + len(encode("SeekHead", seek("Info", 0), seek("Tracks", 0)))
+    info = 0 if before == INFO else start
+    seek_head = encode("SeekHead", seek("Info", info), seek("Tracks", start + len(INFO)))
+    mkv = load(before, seek_head, INFO, TRACKS)
+    assert mkv.info.title == "title"
+    assert len(mkv.video_tracks) == 1
+
+
+def test_second_seekhead():
+    start = len(encode("SeekHead", seek("SeekHead", 0)))
+    second = start + len(CLUSTER) + len(TRACKS)
+    mkv = load(
+        encode("SeekHead", seek("SeekHead", second)),
+        CLUSTER,
+        TRACKS,
+        encode("SeekHead", seek("Tracks", start + len(CLUSTER))),
+    )
+    assert len(mkv.video_tracks) == 1
+
+
+@pytest.mark.parametrize(
+    "end",
+    [
+        pytest.param(CLUSTER, id="Cluster"),
+        pytest.param(encode("Segment"), id="Segment"),
+        pytest.param(bytes(5000), id="too much junk"),
+    ],
+)
+def test_elements_past_the_end(end):
+    with pytest.raises(MalformedMKVError, match="No SeekHead or Tracks found"):
+        load(INFO, end, TRACKS)
+
+
+def test_to_dict():
+    targets = encode("Targets", encode("TagTrackUID", b"\1"))
+    tag = encode("Tag", targets, encode("SimpleTag", encode("TagName", b"COVER"), encode("TagBinary", b"\2")))
+    chapter = encode("ChapterAtom", encode("ChapterTimeStart", b"\0"))
+    mkv = MKV(io.BytesIO(build(("Tracks", VIDEO), ("Tags", tag), ("Chapters", encode("EditionEntry", chapter)))))
+    data = mkv.to_dict()
+    assert data["info"] is None
+    assert data["video_tracks"][0]["crop"] == {"top": 0, "bottom": 0, "left": 0, "right": 0}
+    assert data["chapters"][0]["end"] is None
+    assert data["tags"][0]["targets"]["track_uids"] == [1]
+    assert data["tags"][0]["simpletags"][0]["binary"] == b"\2"
+    data["video_tracks"][0]["crop"]["top"] = 8
+    data["tags"][0]["targets"]["track_uids"].clear()
+    assert mkv.video_tracks[0].crop["top"] == 0
+    assert mkv.tags[0].targets.track_uids == [1]

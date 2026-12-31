@@ -17,6 +17,7 @@ __all__ = [
     "SimpleTag",
     "SubtitleTrack",
     "Tag",
+    "Targets",
     "Track",
     "VideoTrack",
 ]
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 VIDEO_TRACK, AUDIO_TRACK, SUBTITLE_TRACK = 0x01, 0x02, 0x11
+MAX_JUNK = 4096
 
 
 def _get_languages(element, name):
@@ -50,6 +52,34 @@ def _find_segment(stream, specs):
             raise MalformedMKVError("No Segment found") from e
 
 
+def _skip_junk(stream):
+    # The official test4.mkv has 134 line feeds at the start of its Segment
+    for _ in range(MAX_JUNK):
+        position = stream.tell()
+        if ebml.read_element_id(stream) is not None:
+            ebml.seek(stream, position)
+            return
+
+
+def _iter_segment(stream, specs, position):
+    """Give the name and position of the elements before the first Cluster."""
+    while True:
+        try:
+            ebml.seek(stream, position)
+            _skip_junk(stream)
+            position = stream.tell()
+            element = ebml.parse_element(stream, specs)
+            if element is not None:
+                # The size of the Segment can be unknown: only another root element ends it
+                if element.name == "Cluster" or element.level == 0:
+                    return
+                yield element.name, position
+                ebml.seek(stream, element.position + element.size)
+            position = stream.tell()
+        except ParserError:
+            return
+
+
 def _load_element(stream, specs, name, position):
     ebml.seek(stream, position)
     element = ebml.parse_element(stream, specs)
@@ -59,10 +89,31 @@ def _load_element(stream, specs, name, position):
     return element
 
 
-class MKV:
-    """`recurse_seek_head` also reads the SeekHead elements that the first one points to."""
+def _read_seekhead(seek_head, specs):
+    seeks = []
+    for seek in seek_head:
+        if seek.name != "Seek":
+            continue
+        element_id = ebml.read_element_id(seek["SeekID"].data)
+        if element_id not in specs:
+            logger.warning("Skipping an element that is not in the specs")
+            continue
+        seeks.append((specs[element_id].name, seek["SeekPosition"].data))
+    return seeks
 
-    def __init__(self, stream: BinaryIO, recurse_seek_head: bool = False):
+
+def _to_dict(value):
+    if isinstance(value, list):
+        return [_to_dict(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _to_dict(v) for k, v in value.items()}
+    if isinstance(value, (Info, Track, Chapter, Tag, Targets, SimpleTag)):
+        return _to_dict(vars(value))
+    return value
+
+
+class MKV:
+    def __init__(self, stream: BinaryIO):
         self.info = None
         self.video_tracks = []
         self.audio_tracks = []
@@ -70,53 +121,51 @@ class MKV:
         self.chapters = []
         self.tags = []
 
-        self.recurse_seek_head = recurse_seek_head
         self._parsed_positions = set()
 
         try:
             logger.info("Reading Segment element")
             specs = ebml.get_matroska_specs()
             segment = _find_segment(stream, specs)
-
-            logger.info("Reading SeekHead element")
-            seek_head = _load_element(stream, specs, "SeekHead", segment.position)
-            self._parse_seekhead(seek_head, segment, stream, specs)
+            self._read_segment(segment, stream, specs)
         except (ParserError, RecursionError) as e:
             raise MalformedMKVError(f"Parsing error: {e}") from e
         except KeyError as e:
             raise MalformedMKVError(f"Missing or repeated element: {e}") from e
 
-    def _parse_seekhead(self, seek_head, segment, stream, specs):
-        for seek in seek_head:
-            if seek.name != "Seek":
-                continue
-            element_id = ebml.read_element_id(seek["SeekID"].data)
-            if element_id not in specs:
-                logger.warning("Skipping an element that is not in the specs")
-                continue
-            element_name = specs[element_id].name
-            element_position = seek["SeekPosition"].data + segment.position
-            if (element_name, element_position) in self._parsed_positions:
-                logger.warning("Skipping already parsed %s element at position %d", element_name, element_position)
-                continue
-            self._parsed_positions.add((element_name, element_position))
-            if element_name not in ("Info", "Tracks", "Chapters", "Tags") and not (
-                element_name == "SeekHead" and self.recurse_seek_head
-            ):
-                logger.debug("Element %s ignored", element_name)
-                continue
-            logger.info("Processing element %s from SeekHead at position %d", element_name, element_position)
-            try:
-                element = _load_element(stream, specs, element_name, element_position)
+    def _read_segment(self, segment, stream, specs):
+        for name, position in _iter_segment(stream, specs, segment.position):
+            if self._read_position(name, position, segment, stream, specs) and name == "SeekHead":
+                return
+        if not any(name == "Tracks" for name, _ in self._parsed_positions):
+            raise MalformedMKVError("No SeekHead or Tracks found")
+
+    def _read_position(self, name, position, segment, stream, specs):
+        """Return whether the element was read."""
+        if name not in ("SeekHead", "Info", "Tracks", "Chapters", "Tags"):
+            logger.debug("Element %s ignored", name)
+            return False
+        if (name, position) in self._parsed_positions:
+            logger.warning("Skipping already parsed %s element at position %d", name, position)
+            return False
+        self._parsed_positions.add((name, position))
+        logger.info("Processing element %s at position %d", name, position)
+        seeks = []
+        try:
+            element = _load_element(stream, specs, name, position)
+            if name == "SeekHead":
+                seeks = _read_seekhead(element, specs)
+            else:
                 self._read_element(element)
-            except (MalformedMKVError, ParserError, KeyError, RecursionError) as e:
-                if element_name == "Tracks":
-                    raise
-                logger.warning("Skipping damaged %s element at position %d: %r", element_name, element_position, e)
-                continue
-            # Not in the try block: damaged tracks in this SeekHead are an error
-            if element_name == "SeekHead":
-                self._parse_seekhead(element, segment, stream, specs)
+        except (MalformedMKVError, ParserError, KeyError, RecursionError) as e:
+            if name == "Tracks":
+                raise
+            logger.warning("Skipping damaged %s element at position %d: %r", name, position, e)
+            return False
+        # Not in the try block: damaged tracks in this SeekHead are an error
+        for seek_name, seek_position in seeks:
+            self._read_position(seek_name, segment.position + seek_position, segment, stream, specs)
+        return True
 
     def _read_element(self, element):
         if element.name == "Info":
@@ -136,14 +185,8 @@ class MKV:
             self.tags.extend([Tag.fromelement(t) for t in element if t.name == "Tag"])
 
     def to_dict(self):
-        return {
-            "info": self.info.__dict__ if self.info else None,
-            "video_tracks": [t.__dict__ for t in self.video_tracks],
-            "audio_tracks": [t.__dict__ for t in self.audio_tracks],
-            "subtitle_tracks": [t.__dict__ for t in self.subtitle_tracks],
-            "chapters": [c.__dict__ for c in self.chapters],
-            "tags": [t.__dict__ for t in self.tags],
-        }
+        names = ("info", "video_tracks", "audio_tracks", "subtitle_tracks", "chapters", "tags")
+        return {name: _to_dict(getattr(self, name)) for name in names}
 
     def __repr__(self):
         return (
@@ -327,18 +370,42 @@ class SubtitleTrack(Track):
 
 class Tag:
     def __init__(self, targets=None, simpletags=None):
-        self.targets = targets if targets is not None else []
+        self.targets = targets if targets is not None else Targets()
         self.simpletags = simpletags if simpletags is not None else []
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
-        # get() raises on master elements
-        targets = element["Targets"] if "Targets" in element else []  # noqa: SIM401
+        targets = Targets.fromelement(element["Targets"]) if "Targets" in element else None
         simpletags = [SimpleTag.fromelement(s) for s in element if s.name == "SimpleTag"]
         return cls(targets, simpletags)
 
     def __repr__(self):
         return f"<{self.__class__.__name__} [targets={self.targets!r}, simpletags={self.simpletags!r}]>"
+
+
+class Targets:
+    """What a tag describes: everything in the file when it has no UID."""
+
+    def __init__(
+        self, type_value=50, type=None, track_uids=None, edition_uids=None, chapter_uids=None, attachment_uids=None
+    ):
+        self.type_value = type_value
+        self.type = type
+        self.track_uids = track_uids if track_uids is not None else []
+        self.edition_uids = edition_uids if edition_uids is not None else []
+        self.chapter_uids = chapter_uids if chapter_uids is not None else []
+        self.attachment_uids = attachment_uids if attachment_uids is not None else []
+
+    @classmethod
+    def fromelement(cls, element: ebml.MasterElement):
+        uids = {
+            f"{name.lower()}_uids": [e.data for e in element if e.name == f"Tag{name}UID"]
+            for name in ("Track", "Edition", "Chapter", "Attachment")
+        }
+        return cls(element.get("TargetTypeValue"), element.get("TargetType"), **uids)
+
+    def __repr__(self):
+        return f"<{self.__class__.__name__} [{self.type_value}, type={self.type!r}]>"
 
 
 class SimpleTag:
@@ -353,11 +420,12 @@ class SimpleTag:
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
         name = element.get("TagName")
-        language = element.get("TagLanguage")
-        language_ietf = element.get("TagLanguageBCP47")
+        language, language_ietf = _get_languages(element, "TagLanguage")
         default = bool(element.get("TagDefault"))
         string = element.get("TagString")
         binary = element.get("TagBinary")
+        if binary is not None:
+            binary = binary.getvalue()
         return cls(name, language, default, string, binary, language_ietf)
 
     def __repr__(self):
@@ -385,6 +453,8 @@ class Chapter:
         hidden = bool(element.get("ChapterFlagHidden"))
         enabled = bool(element.get("ChapterFlagEnabled"))
         end = element.get("ChapterTimeEnd")
+        if end is not None:
+            end = timedelta(microseconds=end // 1000)
         chapterdisplays = [c for c in element if c.name == "ChapterDisplay"]
         if len(chapterdisplays) > 1:
             logger.warning(
