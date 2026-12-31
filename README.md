@@ -34,7 +34,7 @@ pip install enzyme
 
 ```python
 >>> mkv.video_tracks
-[<VideoTrack [1, 1024x576, V_MPEG4/ISO/AVC, name=None, language=und]>]
+[<VideoTrack [1, 1024x576, 'V_MPEG4/ISO/AVC', name=None, language='und']>]
 >>> video = mkv.video_tracks[0]
 >>> video.width, video.height, video.codec_id
 (1024, 576, 'V_MPEG4/ISO/AVC')
@@ -85,8 +85,8 @@ enzyme.exceptions.MalformedMKVError: No Segment found
 ```
 
 It is the only exception to expect from a damaged file, when its tracks can't be read. Other damaged parts are left out with
-a warning in the logs, and `�` replaces the invalid characters of a text. Data that doesn't match its CRC-32 is kept, also
-with a warning.
+a warning in the logs, as are those that would take too much memory, and `�` replaces the invalid characters of a text.
+Data that doesn't match its CRC-32 is kept, also with a warning.
 
 ## 🤝 Contributing
 
