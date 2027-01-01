@@ -80,6 +80,14 @@ def test_uid_and_default_duration():
     assert (track.uid, track.default_duration) == (None, None)
 
 
+@pytest.mark.parametrize(
+    ("default_duration", "expected"),
+    [(41708333, 23.976), (41666665, 24.0), (40000000, 25.0), (33366666, 29.97), (16683333, 59.94), (None, None)],
+)
+def test_frame_rate(default_duration, expected):
+    assert VideoTrack(default_duration=default_duration).frame_rate == expected
+
+
 def test_crop():
     video = encode("Video", encode("PixelCropTop", b"\x08"), encode("PixelCropRight", b"\x02"))
     track = VideoTrack.fromelement(parse("TrackEntry", video))

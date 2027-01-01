@@ -394,6 +394,11 @@ class VideoTrack(Track):
         videotrack.aspect_ratio_type = element["Video"].get("AspectRatioType")
         return videotrack
 
+    @property
+    def frame_rate(self):
+        """Frames per second, from `default_duration`. The real frame rate can vary."""
+        return round(1_000_000_000 / self.default_duration, 3) if self.default_duration else None
+
     def __repr__(self):
         return (
             f"<{self.__class__.__name__} [{self.number}, {self.width}x{self.height}, {self.codec_id!r}, "
