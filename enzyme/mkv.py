@@ -38,7 +38,10 @@ def _get_languages(element, name):
     first = {e.name: e.data for e in reversed(element.data)}
     language_ietf = first.get(f"{name}BCP47")
     # The specification ignores `name`, and so its default, next to its BCP 47 version
-    default = element.defaults.get(name) if language_ietf is None else None
+    if language_ietf is None:
+        default = element.defaults.get(name)
+    else:
+        default = "eng" if language_ietf.split("-")[0].lower() == "en" else None
     return first.get(name, default), language_ietf
 
 

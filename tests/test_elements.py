@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import pytest
 
-from enzyme.mkv import AudioTrack, Chapter, SimpleTag, SubtitleTrack, Tag, VideoTrack
+from enzyme.mkv import MKV, AudioTrack, Chapter, SimpleTag, SubtitleTrack, Tag, VideoTrack
 from enzyme.parsers import ebml
 
 SPECS = ebml.get_matroska_specs()
@@ -108,10 +108,15 @@ def test_chapter():
         ({"Language": b"fre"}, "fre"),
         ({"Language": b"por", "LanguageBCP47": b"pt-BR"}, "por"),
         ({"LanguageBCP47": b"pt-BR"}, None),
+        ({"LanguageBCP47": b"en"}, "eng"),
+        ({"LanguageBCP47": b"en-US"}, "eng"),
+        ({"LanguageBCP47": b"EN-gb"}, "eng"),
+        ({"LanguageBCP47": b"enm"}, None),
+        ({"Language": b"und", "LanguageBCP47": b"en"}, "und"),
     ],
 )
 def test_language(languages, expected):
-    language_ietf = "pt-BR" if "LanguageBCP47" in languages else None
+    language_ietf = languages["LanguageBCP47"].decode() if "LanguageBCP47" in languages else None
     track = SubtitleTrack.fromelement(parse("TrackEntry", *(encode(n, value) for n, value in languages.items())))
     assert (track.language, track.language_ietf) == (expected, language_ietf)
     display = encode("ChapterDisplay", *(encode(f"Chap{n}", value) for n, value in languages.items()))
@@ -119,6 +124,16 @@ def test_language(languages, expected):
     assert (chapter.language, chapter.language_ietf) == (expected, language_ietf)
     tag = SimpleTag.fromelement(parse("SimpleTag", *(encode(f"Tag{n}", value) for n, value in languages.items())))
     assert (tag.language, tag.language_ietf) == (expected, language_ietf)
+
+
+def test_language_of_english_tracks():
+    """mkvmerge leaves out the Language of an English track, as it is the default"""
+    tracks = [
+        encode("TrackEntry", encode("TrackType", b"\x11"), encode("LanguageBCP47", b"en-US")),
+        encode("TrackEntry", encode("TrackType", b"\x11"), encode("Language", b"fre"), encode("LanguageBCP47", b"fr")),
+    ]
+    mkv = MKV(io.BytesIO(encode("Segment", encode("Tracks", *tracks))))
+    assert [track.language for track in mkv.subtitle_tracks] == ["eng", "fre"]
 
 
 def test_missing_language():
