@@ -60,6 +60,16 @@ gives the frames per second:
 24.0
 ```
 
+`video.colour` has the colour information, or is `None`. For an HDR video:
+
+```python
+>>> video.colour.transfer_characteristics
+<TransferCharacteristics.PQ: 16>
+```
+
+HDR10 uses `PQ`, and the other kind of HDR is `HLG`. Many HDR files only have this in the data of the codec, which
+enzyme doesn't read: `None` doesn't mean that a video is not HDR.
+
 ### 🏷️ Tags and chapters
 
 The tags of a track have its `uid` in `tag.targets.track_uids`.

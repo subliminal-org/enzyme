@@ -1,9 +1,25 @@
 import io
+import json
+from dataclasses import fields
 from datetime import timedelta
+from importlib import resources
+from struct import pack
+from xml.etree import ElementTree
 
 import pytest
 
-from enzyme.mkv import AudioTrack, Chapter, SimpleTag, SubtitleTrack, Tag, VideoTrack
+from enzyme.mkv import (
+    MKV,
+    AudioTrack,
+    Chapter,
+    Colour,
+    MasteringMetadata,
+    SimpleTag,
+    SubtitleTrack,
+    Tag,
+    TransferCharacteristics,
+    VideoTrack,
+)
 from enzyme.parsers import ebml
 
 SPECS = ebml.get_matroska_specs()
@@ -84,6 +100,91 @@ def test_crop():
     video = encode("Video", encode("PixelCropTop", b"\x08"), encode("PixelCropRight", b"\x02"))
     track = VideoTrack.fromelement(parse("TrackEntry", video))
     assert track.crop == {"top": 8, "bottom": 0, "left": 0, "right": 2}
+
+
+def read_colour(*children):
+    return VideoTrack.fromelement(parse("TrackEntry", encode("Video", *children))).colour
+
+
+def test_colour():
+    mastering = encode(
+        "MasteringMetadata", encode("PrimaryRChromaticityX", pack(">f", 0.5)), encode("LuminanceMax", pack(">d", 1000))
+    )
+    colour = read_colour(
+        encode(
+            "Colour",
+            encode("TransferCharacteristics", b"\x10"),
+            encode("Primaries", b"\x09"),
+            encode("BitsPerChannel", b"\x0a"),
+            encode("ChromaSubsamplingHorz", b"\1"),
+            encode("MaxCLL", b"\x03\xe8"),
+            encode("MaxFALL", b"\x64"),
+            mastering,
+        )
+    )
+    assert colour == Colour(
+        matrix_coefficients=2,
+        bits_per_channel=10,
+        chroma_subsampling_horz=1,
+        chroma_siting_horz=0,
+        chroma_siting_vert=0,
+        range=0,
+        transfer_characteristics=TransferCharacteristics.PQ,
+        primaries=9,
+        max_cll=1000,
+        max_fall=100,
+        mastering_metadata=MasteringMetadata(primary_r_chromaticity_x=0.5, luminance_max=1000),
+    )
+
+
+def test_colour_names():
+    """Each attribute has the value of its own element"""
+    for cls, name in ((Colour, "Colour"), (MasteringMetadata, "MasteringMetadata")):
+        for field in fields(cls):
+            element = next(n for n in IDS if n.lower() == field.name.replace("_", ""))
+            if SPECS[IDS[element]].type == ebml.MASTER:
+                continue
+            value = pack(">f", 7) if SPECS[IDS[element]].type == ebml.FLOAT else b"\7"
+            assert getattr(cls.fromelement(parse(name, encode(element, value))), field.name) == 7
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"\1", TransferCharacteristics.BT709),
+        (b"\x10", TransferCharacteristics.PQ),
+        (b"\x12", TransferCharacteristics.HLG),
+        (b"\3", 3),
+        (b"\xff", 255),
+    ],
+)
+def test_transfer_characteristics(data, expected):
+    value = read_colour(encode("Colour", encode("TransferCharacteristics", data))).transfer_characteristics
+    assert (value, type(value)) == (expected, type(expected))
+
+
+def test_transfer_characteristics_names():
+    """The specification has the same numbers, without the reserved ones"""
+    path = resources.files("enzyme.parsers.ebml.specs") / "matroska.xml"
+    element = next(e for e in ElementTree.fromstring(path.read_bytes()) if e.get("name") == "TransferCharacteristics")
+    labels = {int(e.get("value")): e.get("label") for e in element.iter() if e.tag.endswith("enum")}
+    assert set(TransferCharacteristics) == {n for n, label in labels.items() if not label.startswith("reserved")}
+
+
+def test_no_colour():
+    assert read_colour() is None
+    colour = read_colour(encode("Colour"))
+    assert colour.mastering_metadata is None
+    assert colour.transfer_characteristics is TransferCharacteristics.UNSPECIFIED
+
+
+def test_colour_to_dict():
+    colour = encode("Colour", encode("MasteringMetadata"))
+    track = encode("TrackEntry", encode("TrackType", b"\1"), encode("Video", colour))
+    mkv = MKV(io.BytesIO(encode("Segment", encode("Tracks", track))))
+    colour = mkv.to_dict()["video_tracks"][0]["colour"]
+    assert (colour["primaries"], colour["mastering_metadata"]["luminance_max"]) == (2, None)
+    assert json.loads(json.dumps(colour))["transfer_characteristics"] == 2
 
 
 def test_simpletag():

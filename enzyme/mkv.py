@@ -1,7 +1,9 @@
 import io
 import logging
 import zlib
+from dataclasses import dataclass
 from datetime import timedelta
+from enum import IntEnum
 from typing import BinaryIO
 
 from .exceptions import MalformedMKVError, ParserError, ReadError
@@ -14,12 +16,15 @@ __all__ = [
     "VIDEO_TRACK",
     "AudioTrack",
     "Chapter",
+    "Colour",
     "Info",
+    "MasteringMetadata",
     "SimpleTag",
     "SubtitleTrack",
     "Tag",
     "Targets",
     "Track",
+    "TransferCharacteristics",
     "VideoTrack",
 ]
 logger = logging.getLogger(__name__)
@@ -128,7 +133,7 @@ def _to_dict(value):
         return [_to_dict(v) for v in value]
     if isinstance(value, dict):
         return {k: _to_dict(v) for k, v in value.items()}
-    if isinstance(value, (Info, Track, Chapter, Tag, Targets, SimpleTag)):
+    if isinstance(value, (Info, Track, Colour, MasteringMetadata, Chapter, Tag, Targets, SimpleTag)):
         return _to_dict(vars(value))
     return value
 
@@ -353,6 +358,109 @@ class Track:
         return str(self.__dict__)
 
 
+@dataclass(kw_only=True)
+class MasteringMetadata:
+    """The screen on which the colours were chosen. The luminances are in cd/m²."""
+
+    primary_r_chromaticity_x: float | None = None
+    primary_r_chromaticity_y: float | None = None
+    primary_g_chromaticity_x: float | None = None
+    primary_g_chromaticity_y: float | None = None
+    primary_b_chromaticity_x: float | None = None
+    primary_b_chromaticity_y: float | None = None
+    white_point_chromaticity_x: float | None = None
+    white_point_chromaticity_y: float | None = None
+    luminance_max: float | None = None
+    luminance_min: float | None = None
+
+    @classmethod
+    def fromelement(cls, element: ebml.MasterElement):
+        return cls(
+            primary_r_chromaticity_x=element.get("PrimaryRChromaticityX"),
+            primary_r_chromaticity_y=element.get("PrimaryRChromaticityY"),
+            primary_g_chromaticity_x=element.get("PrimaryGChromaticityX"),
+            primary_g_chromaticity_y=element.get("PrimaryGChromaticityY"),
+            primary_b_chromaticity_x=element.get("PrimaryBChromaticityX"),
+            primary_b_chromaticity_y=element.get("PrimaryBChromaticityY"),
+            white_point_chromaticity_x=element.get("WhitePointChromaticityX"),
+            white_point_chromaticity_y=element.get("WhitePointChromaticityY"),
+            luminance_max=element.get("LuminanceMax"),
+            luminance_min=element.get("LuminanceMin"),
+        )
+
+
+class TransferCharacteristics(IntEnum):
+    """PQ and HLG are for HDR videos."""
+
+    BT709 = 1
+    UNSPECIFIED = 2
+    GAMMA22 = 4
+    GAMMA28 = 5
+    SMPTE170M = 6
+    SMPTE240M = 7
+    LINEAR = 8
+    LOG = 9
+    LOG_SQRT = 10
+    IEC61966_2_4 = 11
+    BT1361 = 12
+    SRGB = 13
+    BT2020_10BIT = 14
+    BT2020_12BIT = 15
+    PQ = 16
+    SMPTE428 = 17
+    HLG = 18
+
+
+def _get_transfer_characteristics(element):
+    value = element.get("TransferCharacteristics")
+    return TransferCharacteristics(value) if value in set(TransferCharacteristics) else value
+
+
+@dataclass(kw_only=True)
+class Colour:
+    """The numbers are those of the specification.
+
+    When unspecified, `matrix_coefficients` and `primaries` are 2, and `bits_per_channel`, `range` and the chroma
+    sitings are 0. `transfer_characteristics` is a plain number when it is not one of `TransferCharacteristics`.
+    """
+
+    matrix_coefficients: int | None = None
+    bits_per_channel: int | None = None
+    chroma_subsampling_horz: int | None = None
+    chroma_subsampling_vert: int | None = None
+    cb_subsampling_horz: int | None = None
+    cb_subsampling_vert: int | None = None
+    chroma_siting_horz: int | None = None
+    chroma_siting_vert: int | None = None
+    range: int | None = None
+    transfer_characteristics: TransferCharacteristics | int | None = None
+    primaries: int | None = None
+    max_cll: int | None = None
+    max_fall: int | None = None
+    mastering_metadata: MasteringMetadata | None = None
+
+    @classmethod
+    def fromelement(cls, element: ebml.MasterElement):
+        return cls(
+            matrix_coefficients=element.get("MatrixCoefficients"),
+            bits_per_channel=element.get("BitsPerChannel"),
+            chroma_subsampling_horz=element.get("ChromaSubsamplingHorz"),
+            chroma_subsampling_vert=element.get("ChromaSubsamplingVert"),
+            cb_subsampling_horz=element.get("CbSubsamplingHorz"),
+            cb_subsampling_vert=element.get("CbSubsamplingVert"),
+            chroma_siting_horz=element.get("ChromaSitingHorz"),
+            chroma_siting_vert=element.get("ChromaSitingVert"),
+            range=element.get("Range"),
+            transfer_characteristics=_get_transfer_characteristics(element),
+            primaries=element.get("Primaries"),
+            max_cll=element.get("MaxCLL"),
+            max_fall=element.get("MaxFALL"),
+            mastering_metadata=(
+                MasteringMetadata.fromelement(element["MasteringMetadata"]) if "MasteringMetadata" in element else None
+            ),
+        )
+
+
 class VideoTrack(Track):
     def __init__(
         self,
@@ -365,6 +473,7 @@ class VideoTrack(Track):
         display_height=None,
         display_unit=None,
         aspect_ratio_type=None,
+        colour=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -377,6 +486,7 @@ class VideoTrack(Track):
         self.display_height = display_height
         self.display_unit = display_unit
         self.aspect_ratio_type = aspect_ratio_type
+        self.colour = colour
 
     @classmethod
     def fromelement(cls, element: ebml.MasterElement):
@@ -392,6 +502,8 @@ class VideoTrack(Track):
         videotrack.display_height = element["Video"].get("DisplayHeight")
         videotrack.display_unit = element["Video"].get("DisplayUnit")
         videotrack.aspect_ratio_type = element["Video"].get("AspectRatioType")
+        if "Colour" in element["Video"]:
+            videotrack.colour = Colour.fromelement(element["Video"]["Colour"])
         return videotrack
 
     def __repr__(self):
