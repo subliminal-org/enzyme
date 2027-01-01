@@ -3,6 +3,7 @@ import logging
 import zlib
 from dataclasses import dataclass
 from datetime import timedelta
+from enum import IntEnum
 from typing import BinaryIO
 
 from .exceptions import MalformedMKVError, ParserError, ReadError
@@ -23,6 +24,7 @@ __all__ = [
     "Tag",
     "Targets",
     "Track",
+    "TransferCharacteristics",
     "VideoTrack",
 ]
 logger = logging.getLogger(__name__)
@@ -387,12 +389,39 @@ class MasteringMetadata:
         )
 
 
+class TransferCharacteristics(IntEnum):
+    """PQ and HLG are for HDR videos."""
+
+    BT709 = 1
+    UNSPECIFIED = 2
+    GAMMA22 = 4
+    GAMMA28 = 5
+    SMPTE170M = 6
+    SMPTE240M = 7
+    LINEAR = 8
+    LOG = 9
+    LOG_SQRT = 10
+    IEC61966_2_4 = 11
+    BT1361 = 12
+    SRGB = 13
+    BT2020_10BIT = 14
+    BT2020_12BIT = 15
+    PQ = 16
+    SMPTE428 = 17
+    HLG = 18
+
+
+def _get_transfer_characteristics(element):
+    value = element.get("TransferCharacteristics")
+    return TransferCharacteristics(value) if value in set(TransferCharacteristics) else value
+
+
 @dataclass(kw_only=True)
 class Colour:
-    """The numbers are those of the specification, such as 16 (PQ) or 18 (HLG) for `transfer_characteristics`.
+    """The numbers are those of the specification.
 
-    When unspecified, `matrix_coefficients`, `transfer_characteristics` and `primaries` are 2, and `bits_per_channel`,
-    `range` and the chroma sitings are 0.
+    When unspecified, `matrix_coefficients` and `primaries` are 2, and `bits_per_channel`, `range` and the chroma
+    sitings are 0. `transfer_characteristics` is a plain number when it is not one of `TransferCharacteristics`.
     """
 
     matrix_coefficients: int | None = None
@@ -404,7 +433,7 @@ class Colour:
     chroma_siting_horz: int | None = None
     chroma_siting_vert: int | None = None
     range: int | None = None
-    transfer_characteristics: int | None = None
+    transfer_characteristics: TransferCharacteristics | int | None = None
     primaries: int | None = None
     max_cll: int | None = None
     max_fall: int | None = None
@@ -422,7 +451,7 @@ class Colour:
             chroma_siting_horz=element.get("ChromaSitingHorz"),
             chroma_siting_vert=element.get("ChromaSitingVert"),
             range=element.get("Range"),
-            transfer_characteristics=element.get("TransferCharacteristics"),
+            transfer_characteristics=_get_transfer_characteristics(element),
             primaries=element.get("Primaries"),
             max_cll=element.get("MaxCLL"),
             max_fall=element.get("MaxFALL"),
