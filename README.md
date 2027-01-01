@@ -52,11 +52,10 @@ none, and more precise than `language` otherwise. Chapters and tags have one too
 The flags `hearing_impaired`, `visual_impaired`, `text_descriptions`, `original` and `commentary` are `None` when they are
 not in the file, as in many files: `False` means that the file says so.
 
-`track.default_duration` is the duration of a frame in nanoseconds, or `None`. For a video with a constant frame rate, it
-gives the frames per second:
+`video.frame_rate` is `None` when it is not in the file:
 
 ```python
->>> round(1_000_000_000 / video.default_duration, 3)
+>>> video.frame_rate
 24.0
 ```
 
