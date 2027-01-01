@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/pypi/l/enzyme)](https://github.com/subliminal-org/enzyme/blob/main/LICENSE)
 
 Enzyme is a Python library that reads the metadata of Matroska (`.mkv`) files: duration, video, audio and subtitle
-tracks, chapters and tags. It is written in Python, has no dependencies and needs no external program.
+tracks, chapters and tags. It is written in Python and needs no external program.
 
 It reads no other video format, and it doesn't write files.
 
@@ -47,8 +47,8 @@ pip install enzyme
 A track without a language is in English: values missing from the file are the defaults of the Matroska specification.
 
 Newer files also have an IETF language tag, such as `pt-BR`, in `track.language_ietf`. It is `None` when the file has
-none, and more precise than `language` otherwise. Chapters and tags have one too. `language` is `None` when the file only
-has the IETF tag of a language other than English.
+none, and more precise than `language` otherwise. Chapters and tags have one too. When the file only has the IETF tag,
+`language` is its three-letter code, or `None` if there is none.
 
 The flags `hearing_impaired`, `visual_impaired`, `text_descriptions`, `original` and `commentary` are `None` when they are
 not in the file, as in many files: `False` means that the file says so.

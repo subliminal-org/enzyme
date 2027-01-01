@@ -4,6 +4,8 @@ import zlib
 from datetime import timedelta
 from typing import BinaryIO
 
+from babelfish import Language
+
 from .exceptions import MalformedMKVError, ParserError, ReadError
 from .parsers import ebml
 
@@ -33,16 +35,26 @@ MAX_DATA_SIZE = 16 * 1024 * 1024
 MAX_CRC_SIZE = 16 * 1024 * 1024
 
 
+def _to_alpha3b(language_ietf):
+    try:
+        # fromietf rejects valid tags such as de-1996
+        language = Language.fromietf(language_ietf.split("-")[0])
+    except ValueError:
+        return None
+    # Some languages, such as Cantonese, only have an ISO 639-3 code
+    return getattr(language, "alpha3b", language.alpha3)
+
+
 def _get_languages(element, name):
     # A chapter can have several of each: use the first one
     first = {e.name: e.data for e in reversed(element.data)}
     language_ietf = first.get(f"{name}BCP47")
-    # The specification ignores `name`, and so its default, next to its BCP 47 version
     if language_ietf is None:
-        default = element.defaults.get(name)
-    else:
-        default = "eng" if language_ietf.split("-")[0].lower() == "en" else None
-    return first.get(name, default), language_ietf
+        return first.get(name, element.defaults.get(name)), None
+    language = first.get(name)
+    if language in (None, "und"):
+        language = _to_alpha3b(language_ietf) or language
+    return language, language_ietf
 
 
 def _get_optional_flag(element, name):
