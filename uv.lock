@@ -11,6 +11,18 @@ resolution-markers = [
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
 exclude-newer-span = "P3D"
 
+[options.exclude-newer-package]
+babelfish = false
+
+[[package]]
+name = "babelfish"
+version = "0.7.0rc2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/0c/4fb14f4a27bb0eabf8689ddcfcbde6fd35a42e1c5094b0a3350957f2b8b5/babelfish-0.7.0rc2.tar.gz", hash = "sha256:7745271922cd59fe12d0ec83125c021232c216fa6763c644338ab22bff4a46d3", size = 174974, upload-time = "2026-12-31T13:21:22.91Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/70/28/3b79f28b9f5ae240043ced9afd91bdc56f209719b39d42709897b398c639/babelfish-0.7.0rc2-py3-none-any.whl", hash = "sha256:fc718681582ef579780b30629b5c11ac6909c0919c13a748252408297ee78e86", size = 176139, upload-time = "2026-12-31T13:21:21.375Z" },
+]
+
 [[package]]
 name = "colorama"
 version = "0.4.6"
@@ -149,6 +161,9 @@ wheels = [
 [[package]]
 name = "enzyme"
 source = { editable = "." }
+dependencies = [
+    { name = "babelfish" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -160,6 +175,7 @@ dev = [
 ]
 
 [package.metadata]
+requires-dist = [{ name = "babelfish", specifier = ">=0.7.0rc2" }]
 
 [package.metadata.requires-dev]
 dev = [
